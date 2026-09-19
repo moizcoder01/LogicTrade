@@ -1,0 +1,46 @@
+{
+  "entities": {
+    "UserProfile": {
+      "collection": "users",
+      "fields": {
+        "uid": { "type": "string", "description": "Firebase Auth User UID" },
+        "name": { "type": "string", "description": "Full name from Google profile" },
+        "email": { "type": "string", "description": "Google account email" },
+        "photoURL": { "type": "string", "description": "Google profile photo URL" },
+        "updatedAt": { "type": "string", "description": "ISO timestamp of last login" }
+      }
+    },
+    "Project": {
+      "collection": "projects",
+      "fields": {
+        "id": { "type": "string", "description": "Document ID" },
+        "sellerId": { "type": "string", "description": "UID of the seller" },
+        "sellerName": { "type": "string", "description": "Name of the seller" },
+        "sellerPhotoURL": { "type": "string", "description": "Profile picture of the seller" },
+        "sellerContact": { "type": "string", "description": "WhatsApp number or contact email" },
+        "whatsappNumber": { "type": "string", "description": "Mandatory WhatsApp number for buyer chat" },
+        "sellerWhatsapp": { "type": "string", "description": "Mandatory WhatsApp number for buyer chat" },
+        "sellerEmail": { "type": "string", "description": "Optional email address of seller" },
+        "title": { "type": "string", "description": "Project title (e.g. 4-bit ALU)" },
+        "description": { "type": "string", "description": "Project description" },
+        "price": { "type": "number", "description": "Price in USD or local currency" },
+        "components": { "type": "array", "description": "List of DLD components used" },
+        "images": { "type": "array", "description": "1 to 3 images of circuit/screenshot" },
+        "imageURLs": { "type": "array", "description": "List of image URLs" },
+        "status": { "type": "string", "description": "active or sold" },
+        "createdAt": { "type": "number", "description": "Epoch timestamp in ms or serverTimestamp" }
+      }
+    },
+    "SystemSetting": {
+      "collection": "system_settings",
+      "fields": {
+        "id": { "type": "string", "description": "Unique setting key, e.g. admin_security" },
+        "isInitialized": { "type": "boolean", "description": "Indicates if first-time admin password has been created" },
+        "passwordHash": { "type": "string", "description": "Salted SHA-256 hash of the master admin password" },
+        "salt": { "type": "string", "description": "Cryptographically random salt" },
+        "createdAt": { "type": "number", "description": "Epoch timestamp of first-time setup" },
+        "updatedAt": { "type": "number", "description": "Epoch timestamp of last password update" }
+      }
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "LogicTrade",
+  "description": "A campus marketplace for university students to buy, sell, and trade completed Digital Logic Design (DLD) physical hardware projects.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
