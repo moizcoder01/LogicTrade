@@ -95,7 +95,9 @@ body {
 
 /* Dark themes: Adapt background cards & borders cleanly without breaking text */
 [data-theme="pcb"] .bg-white,
-[data-theme="midnight"] .bg-white {
+[data-theme="pcb"] .bg-white\/95,
+[data-theme="midnight"] .bg-white,
+[data-theme="midnight"] .bg-white\/95 {
   background-color: var(--app-card-bg);
 }
 

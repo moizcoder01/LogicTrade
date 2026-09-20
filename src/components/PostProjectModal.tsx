@@ -18,7 +18,25 @@ import {
   Sparkles,
   MessageSquare,
   Mail,
+  GraduationCap,
 } from 'lucide-react';
+
+export const PAKISTANI_UNIVERSITIES = [
+  'UET Lahore',
+  'FAST NUCES',
+  'NUST',
+  'COMSATS',
+  'LUMS',
+  'PU (Punjab University)',
+  'GIKI',
+  'NED University',
+  'ITU Lahore',
+  'Bahria University',
+  'Air University',
+  'Mehran UET (MUET)',
+  'PIEAS',
+  'Other University',
+];
 
 interface PostProjectModalProps {
   user: AppUser | null;
@@ -120,6 +138,7 @@ export const PostProjectModal: React.FC<PostProjectModalProps> = ({
   const [components, setComponents] = useState<string[]>([]);
   const [whatsappNumber, setWhatsappNumber] = useState('');
   const [sellerEmail, setSellerEmail] = useState('');
+  const [university, setUniversity] = useState('UET Lahore');
   
   // Images
   const [images, setImages] = useState<string[]>([]);
@@ -146,7 +165,8 @@ export const PostProjectModal: React.FC<PostProjectModalProps> = ({
       setDescription(initialProject.description);
       setComponents(initialProject.components || []);
       setWhatsappNumber(initialProject.whatsappNumber || (initialProject.sellerContact && !initialProject.sellerContact.includes('@') ? initialProject.sellerContact : ''));
-      setSellerEmail(initialProject.sellerEmail || (initialProject.sellerContact && initialProject.sellerContact.includes('@') ? initialProject.sellerContact : ''));
+      setSellerEmail(initialProject.sellerEmail || '');
+      setUniversity(initialProject.university || 'UET Lahore');
       setImages(initialProject.images || []);
       setImagePreviews(initialProject.images || []);
       setNewImageFiles([]);
@@ -158,7 +178,8 @@ export const PostProjectModal: React.FC<PostProjectModalProps> = ({
       setDescription('');
       setComponents([]);
       setWhatsappNumber('');
-      setSellerEmail(user?.email || '');
+      setSellerEmail('');
+      setUniversity('UET Lahore');
       setImages([]);
       setImagePreviews([]);
       setNewImageFiles([]);
@@ -286,7 +307,7 @@ export const PostProjectModal: React.FC<PostProjectModalProps> = ({
       const effectiveSellerId = initialProject?.sellerId || currentUser?.uid || user?.uid || '';
       const effectiveSellerName = initialProject?.sellerName || currentUser?.displayName || user?.name || 'Anonymous Student';
       const effectiveSellerPhoto = initialProject?.sellerPhotoURL || currentUser?.photoURL || user?.photoURL || '';
-      const effectiveSellerEmail = (sellerEmail && sellerEmail.trim()) || currentUser?.email || user?.email || '';
+      const effectiveSellerEmail = (sellerEmail && sellerEmail.trim()) ? sellerEmail.trim() : '';
       const effectiveWhatsapp = (whatsappNumber && whatsappNumber.trim()) || '';
       const imageURLsArray = uploadedUrls.length > 0 ? uploadedUrls : (initialProject?.images || []);
 
@@ -298,6 +319,7 @@ export const PostProjectModal: React.FC<PostProjectModalProps> = ({
         sellerWhatsapp: effectiveWhatsapp,
         whatsappNumber: effectiveWhatsapp,
         sellerContact: effectiveWhatsapp,
+        university: university.trim() || 'UET Lahore',
         title: title.trim(),
         description: description.trim(),
         price: Number(price) || 0,
@@ -322,21 +344,31 @@ export const PostProjectModal: React.FC<PostProjectModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6">
-      <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
+      <div
+        className="rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl border overflow-hidden"
+        style={{
+          backgroundColor: 'var(--app-card-bg)',
+          borderColor: 'var(--app-card-border)',
+          color: 'var(--app-text-primary)',
+        }}
+      >
         {/* Modal Header */}
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div
+          className="px-6 py-4 border-b flex items-center justify-between shrink-0"
+          style={{ borderColor: 'var(--app-card-border)' }}
+        >
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center">
               <Cpu className="w-4 h-4" />
             </div>
-            <h2 className="text-lg font-bold text-slate-900">
+            <h2 className="text-lg font-bold" style={{ color: 'var(--app-text-primary)' }}>
               {initialProject ? 'Edit DLD Project Listing' : 'Post a DLD Project'}
             </h2>
           </div>
           <button
             id="btn-close-modal"
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition-colors"
+            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1.5 rounded-lg hover:bg-slate-500/10 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -363,7 +395,7 @@ export const PostProjectModal: React.FC<PostProjectModalProps> = ({
             </button>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="overflow-y-auto p-6 space-y-5">
+          <form onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto p-6 space-y-5">
             {errorMsg && (
               <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-xl text-xs flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -385,6 +417,42 @@ export const PostProjectModal: React.FC<PostProjectModalProps> = ({
                 placeholder="e.g., 4-Bit ALU with 74LS181 or Digital Clock with 7490 ICs"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600"
               />
+            </div>
+
+            {/* University Name Dropdown (Mandatory) */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  <GraduationCap className="w-4 h-4 text-blue-600" />
+                  University Name (Mandatory) *
+                </span>
+                <span className="text-[11px] font-normal text-slate-500">
+                  Public seller identity
+                </span>
+              </label>
+              <div className="relative">
+                <select
+                  id="select-university-name"
+                  required
+                  value={university}
+                  onChange={(e) => setUniversity(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 appearance-none font-medium cursor-pointer"
+                >
+                  {PAKISTANI_UNIVERSITIES.map((uni) => (
+                    <option key={uni} value={uni}>
+                      {uni}
+                    </option>
+                  ))}
+                </select>
+                <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3.5 text-slate-500">
+                  <svg className="w-4 h-4 fill-current" viewBox="0 0 20 20">
+                    <path d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" />
+                  </svg>
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-500 mt-1">
+                For student privacy, your public seller identity will appear exclusively as "Student at {university}". Personal Google names and emails are never shared publicly.
+              </p>
             </div>
 
             {/* Price in PKR Rupees & Negotiable Tickbox */}
@@ -729,13 +797,24 @@ export const PostProjectModal: React.FC<PostProjectModalProps> = ({
             )}
 
             {/* Modal Actions */}
-            <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-3">
+            <div
+              className="sticky bottom-0 pt-4 pb-2 border-t flex items-center justify-end gap-3 -mx-6 px-6 z-10"
+              style={{
+                backgroundColor: 'var(--app-card-bg)',
+                borderColor: 'var(--app-card-border)',
+              }}
+            >
               <button
                 type="button"
                 id="btn-cancel-post"
                 onClick={onClose}
                 disabled={isSubmitting}
-                className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-sm font-medium hover:bg-slate-50 transition-colors"
+                className="px-5 py-2.5 rounded-xl border text-sm font-semibold transition-all cursor-pointer shadow-2xs hover:shadow-xs active:scale-98"
+                style={{
+                  backgroundColor: 'var(--app-bg)',
+                  borderColor: 'var(--app-card-border)',
+                  color: 'var(--app-text-primary)',
+                }}
               >
                 Cancel
               </button>
@@ -744,7 +823,7 @@ export const PostProjectModal: React.FC<PostProjectModalProps> = ({
                 type="submit"
                 id="btn-submit-post"
                 disabled={isSubmitting}
-                className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-5 py-2.5 rounded-xl shadow-sm transition-colors disabled:opacity-50"
+                className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-5 py-2.5 rounded-xl shadow-sm transition-colors disabled:opacity-50 cursor-pointer"
               >
                 {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
                 <span>

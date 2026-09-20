@@ -1,14 +1,15 @@
-import React from 'react';
-import { ProjectItem, AppUser } from '../types';
-import { PlusCircle, Edit, Trash2, ExternalLink, Cpu, CheckCircle2 } from 'lucide-react';
+import React, { useState } from 'react';
+import { ProjectItem, AppUser, isProjectFeatured, getFeaturedRemainingDays } from '../types';
+import { PlusCircle, Edit, Trash2, ExternalLink, Cpu, CheckCircle2, GraduationCap, Sparkles } from 'lucide-react';
 
 interface MyListingsProps {
   user: AppUser | null;
   projects: ProjectItem[];
   onSelectProject: (project: ProjectItem) => void;
   onEditProject: (project: ProjectItem) => void;
-  onDeleteProject: (projectId: string) => void;
+  onDeleteProject: (projectId: string) => Promise<void> | void;
   onToggleStatus: (project: ProjectItem) => void;
+  onPromoteProject: (project: ProjectItem) => void;
   onPostNew: () => void;
   onPromptLogin: () => void;
 }
@@ -20,9 +21,13 @@ export const MyListings: React.FC<MyListingsProps> = ({
   onEditProject,
   onDeleteProject,
   onToggleStatus,
+  onPromoteProject,
   onPostNew,
   onPromptLogin,
 }) => {
+  const [projectToDelete, setProjectToDelete] = useState<ProjectItem | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
   if (!user) {
     return (
       <div className="max-w-4xl mx-auto px-4 py-16 text-center">
@@ -120,6 +125,8 @@ export const MyListings: React.FC<MyListingsProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 w-full max-w-full box-border">
           {userProjects.map((project) => {
             const isSold = project.status === 'sold';
+            const isFeatured = isProjectFeatured(project);
+            const remainingDays = getFeaturedRemainingDays(project);
             const displayImage =
               (project.images && project.images.length > 0)
                 ? project.images[0]
@@ -134,7 +141,8 @@ export const MyListings: React.FC<MyListingsProps> = ({
                 className="rounded-xl border overflow-hidden flex flex-col justify-between shadow-xs transition-all"
                 style={{
                   backgroundColor: 'var(--app-card-bg)',
-                  borderColor: 'var(--app-card-border)',
+                  borderColor: isFeatured ? 'rgba(245, 158, 11, 0.45)' : 'var(--app-card-border)',
+                  boxShadow: isFeatured ? '0 4px 18px -4px rgba(245, 158, 11, 0.15)' : undefined,
                 }}
               >
                 <div>
@@ -147,6 +155,12 @@ export const MyListings: React.FC<MyListingsProps> = ({
                         isSold ? 'grayscale opacity-75' : ''
                       }`}
                     />
+                    {isFeatured && (
+                      <div className="absolute top-3 left-3 flex items-center gap-1 bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded shadow-[0_0_12px_rgba(245,158,11,0.6)] z-10">
+                        <Sparkles className="w-3 h-3 fill-slate-950" />
+                        <span>Featured ({remainingDays}d)</span>
+                      </div>
+                    )}
                     <div className="absolute top-3 right-3 flex flex-col items-end gap-1">
                       {isSold ? (
                         <span className="bg-slate-900/90 text-white text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-md">
@@ -193,6 +207,12 @@ export const MyListings: React.FC<MyListingsProps> = ({
                       {project.description}
                     </p>
 
+                    {/* University Tag */}
+                    <div className="flex items-center gap-1.5 text-xs mb-2.5 font-medium" style={{ color: 'var(--app-text-secondary)' }}>
+                      <GraduationCap className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                      <span className="truncate">{project.university || 'UET Lahore'}</span>
+                    </div>
+
                     {/* Components tags */}
                     <div className="flex flex-wrap gap-1 mb-2">
                       {project.components.slice(0, 3).map((comp, idx) => (
@@ -232,24 +252,51 @@ export const MyListings: React.FC<MyListingsProps> = ({
                     borderColor: 'var(--app-card-border)',
                   }}
                 >
-                  <button
-                    id={`btn-toggle-sold-${project.id}`}
-                    onClick={() => onToggleStatus(project)}
-                    className={`text-xs font-medium px-3 py-1.5 rounded-lg border transition-colors ${
-                      isSold
-                        ? 'border-emerald-600 text-emerald-700 bg-emerald-50 hover:bg-emerald-100'
-                        : 'border-slate-300 text-slate-700 hover:bg-white'
-                    }`}
-                  >
-                    {isSold ? 'Mark Active' : 'Mark as Sold'}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      id={`btn-toggle-sold-${project.id}`}
+                      onClick={() => onToggleStatus(project)}
+                      className="text-xs font-semibold px-3 py-1.5 rounded-lg border transition-all cursor-pointer shadow-2xs hover:opacity-85 active:scale-95"
+                      style={
+                        isSold
+                          ? {
+                              backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                              borderColor: 'rgba(16, 185, 129, 0.4)',
+                              color: '#10b981',
+                            }
+                          : {
+                              backgroundColor: 'var(--app-card-bg)',
+                              borderColor: 'var(--app-card-border)',
+                              color: 'var(--app-text-primary)',
+                            }
+                      }
+                    >
+                      {isSold ? 'Mark Active' : 'Mark as Sold'}
+                    </button>
+
+                    <button
+                      id={`btn-promote-${project.id}`}
+                      onClick={() => onPromoteProject(project)}
+                      className="text-xs font-semibold px-2.5 py-1.5 rounded-lg border transition-all cursor-pointer shadow-2xs hover:shadow-xs flex items-center gap-1.5"
+                      style={{
+                        backgroundColor: isFeatured ? 'rgba(245, 158, 11, 0.12)' : 'var(--app-card-bg)',
+                        borderColor: isFeatured ? 'rgba(245, 158, 11, 0.45)' : 'var(--app-card-border)',
+                        color: isFeatured ? '#d97706' : 'var(--app-text-primary)',
+                      }}
+                      title={isFeatured ? `Featured for ${remainingDays} more days. Click to extend.` : 'Promote listing on top carousel'}
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                      <span>{isFeatured ? 'Promoted' : 'Feature'}</span>
+                    </button>
+                  </div>
 
                   <div className="flex items-center gap-1.5">
                     <button
                       id={`btn-view-${project.id}`}
                       onClick={() => onSelectProject(project)}
                       title="View Details"
-                      className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-white rounded-lg transition-colors"
+                      className="p-1.5 rounded-lg transition-colors hover:bg-slate-500/10 cursor-pointer"
+                      style={{ color: 'var(--app-text-muted)' }}
                     >
                       <ExternalLink className="w-4 h-4" />
                     </button>
@@ -258,20 +305,17 @@ export const MyListings: React.FC<MyListingsProps> = ({
                       id={`btn-edit-${project.id}`}
                       onClick={() => onEditProject(project)}
                       title="Edit Project"
-                      className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-white rounded-lg transition-colors"
+                      className="p-1.5 rounded-lg transition-colors hover:bg-slate-500/10 cursor-pointer"
+                      style={{ color: 'var(--app-text-muted)' }}
                     >
                       <Edit className="w-4 h-4" />
                     </button>
 
                     <button
                       id={`btn-delete-${project.id}`}
-                      onClick={() => {
-                        if (window.confirm(`Delete "${project.title}"? This cannot be undone.`)) {
-                          onDeleteProject(project.id);
-                        }
-                      }}
+                      onClick={() => setProjectToDelete(project)}
                       title="Delete Project"
-                      className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                      className="p-1.5 text-red-500 hover:text-red-600 hover:bg-red-500/10 rounded-lg transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -280,6 +324,75 @@ export const MyListings: React.FC<MyListingsProps> = ({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* In-App Delete Confirmation Modal (Guaranteed to work in iframe) */}
+      {projectToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div
+            className="max-w-md w-full rounded-2xl p-6 shadow-2xl border flex flex-col gap-4"
+            style={{
+              backgroundColor: 'var(--app-card-bg)',
+              borderColor: 'var(--app-card-border)',
+              color: 'var(--app-text-primary)',
+            }}
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-red-500/10 text-red-500 flex items-center justify-center shrink-0 border border-red-500/20">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold" style={{ color: 'var(--app-text-primary)' }}>
+                  Delete Project Listing?
+                </h3>
+                <p className="text-xs" style={{ color: 'var(--app-text-muted)' }}>
+                  Permanent removal from marketplace
+                </p>
+              </div>
+            </div>
+
+            <p className="text-sm leading-relaxed" style={{ color: 'var(--app-text-secondary)' }}>
+              Are you sure you want to delete <span className="font-semibold">"{projectToDelete.title}"</span>? This will permanently remove your listing from LogicTrade.
+            </p>
+
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                id="btn-cancel-delete-project"
+                onClick={() => setProjectToDelete(null)}
+                disabled={isDeleting}
+                className="px-4 py-2 text-sm font-semibold rounded-xl border transition-all cursor-pointer shadow-2xs hover:shadow-xs"
+                style={{
+                  backgroundColor: 'var(--app-bg)',
+                  borderColor: 'var(--app-card-border)',
+                  color: 'var(--app-text-primary)',
+                }}
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                id="btn-confirm-delete-project"
+                disabled={isDeleting}
+                onClick={async () => {
+                  try {
+                    setIsDeleting(true);
+                    await onDeleteProject(projectToDelete.id);
+                    setProjectToDelete(null);
+                  } catch (e) {
+                    console.error('Error during deletion:', e);
+                  } finally {
+                    setIsDeleting(false);
+                  }
+                }}
+                className="px-4 py-2 text-sm font-semibold rounded-xl bg-red-600 hover:bg-red-700 text-white shadow-sm transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+              >
+                {isDeleting ? 'Deleting...' : 'Yes, Delete Listing'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

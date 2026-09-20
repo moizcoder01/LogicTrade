@@ -1,6 +1,6 @@
 import React from 'react';
-import { ProjectItem } from '../types';
-import { Cpu } from 'lucide-react';
+import { ProjectItem, isProjectFeatured } from '../types';
+import { Cpu, GraduationCap, Sparkles } from 'lucide-react';
 
 interface ProjectCardProps {
   project: ProjectItem;
@@ -9,6 +9,7 @@ interface ProjectCardProps {
 
 export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onSelect }) => {
   const isSold = project.status === 'sold';
+  const featuredActive = isProjectFeatured(project);
   const allImages = (project.images && project.images.length > 0)
     ? project.images
     : (project.imageURLs && project.imageURLs.length > 0)
@@ -25,10 +26,13 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onSelect }) =
     <div
       id={`project-card-${project.id}`}
       onClick={() => onSelect(project)}
-      className="w-full max-w-full box-border group rounded-xl border overflow-hidden hover:shadow-md transition-all cursor-pointer flex flex-col"
+      className="w-full max-w-full box-border group rounded-xl border overflow-hidden hover:shadow-md transition-all cursor-pointer flex flex-col relative"
       style={{
         backgroundColor: 'var(--app-card-bg)',
-        borderColor: 'var(--app-card-border)',
+        borderColor: featuredActive ? 'rgba(245, 158, 11, 0.75)' : 'var(--app-card-border)',
+        boxShadow: featuredActive
+          ? '0 0 0 1px rgba(245, 158, 11, 0.35), 0 6px 20px -4px rgba(245, 158, 11, 0.25)'
+          : undefined,
       }}
     >
       {/* Thumbnail */}
@@ -41,6 +45,14 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onSelect }) =
           }`}
           loading="lazy"
         />
+
+        {/* Glowing Featured Badge */}
+        {featuredActive && (
+          <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 bg-gradient-to-r from-amber-400 via-amber-500 to-yellow-400 text-slate-950 text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-md shadow-[0_0_14px_rgba(245,158,11,0.7)] z-10 ring-1 ring-amber-300">
+            <span className="text-[11px] leading-none">⭐</span>
+            <span className="font-extrabold tracking-wider">FEATURED</span>
+          </div>
+        )}
 
         {/* Status Badge */}
         <div className="absolute top-3 right-3 flex flex-col items-end gap-1.5">
@@ -142,6 +154,23 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onSelect }) =
               </span>
             )}
           </div>
+        </div>
+
+        {/* Seller Public Identity (University only) */}
+        <div
+          className="pt-2.5 mt-2.5 border-t w-full flex items-center justify-between gap-2 text-xs"
+          style={{ borderColor: 'var(--app-card-border)' }}
+        >
+          <div
+            className="flex items-center gap-1.5 min-w-0 font-medium"
+            style={{ color: 'var(--app-text-secondary)' }}
+          >
+            <GraduationCap className="w-3.5 h-3.5 shrink-0 text-blue-600" />
+            <span className="truncate">Student at {project.university || 'UET Lahore'}</span>
+          </div>
+          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0 bg-blue-50 text-blue-700">
+            Campus Seller
+          </span>
         </div>
       </div>
     </div>

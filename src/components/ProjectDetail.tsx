@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
-import { ProjectItem, AppUser } from '../types';
+import { ProjectItem, AppUser, isProjectFeatured, getFeaturedRemainingDays } from '../types';
 import { checkIsAdmin } from '../utils/adminAuth';
+import { doc, deleteDoc } from 'firebase/firestore';
+import { db } from '../firebase';
 import {
   ArrowLeft,
   MessageSquare,
@@ -22,6 +24,8 @@ import {
   Lock,
   LogIn,
   Mail,
+  GraduationCap,
+  Sparkles,
 } from 'lucide-react';
 
 interface ProjectDetailProps {
@@ -31,6 +35,7 @@ interface ProjectDetailProps {
   onEdit: (project: ProjectItem) => void;
   onDelete: (projectId: string) => void;
   onToggleStatus: (project: ProjectItem) => void;
+  onPromote?: (project: ProjectItem) => void;
   onLogin?: () => void;
 }
 
@@ -41,17 +46,21 @@ export const ProjectDetail: React.FC<ProjectDetailProps> = ({
   onEdit,
   onDelete,
   onToggleStatus,
+  onPromote,
   onLogin,
 }) => {
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [copiedContact, setCopiedContact] = useState(false);
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
 
   const isAdmin = checkIsAdmin(currentUser);
   const isOwner = (currentUser && currentUser.uid === project.sellerId) || isAdmin;
   const isSold = project.status === 'sold';
+  const isFeatured = isProjectFeatured(project);
+  const remainingDays = getFeaturedRemainingDays(project);
 
   const rawImages = (project.images && project.images.length > 0)
     ? project.images
@@ -61,9 +70,9 @@ export const ProjectDetail: React.FC<ProjectDetailProps> = ({
 
   const images = rawImages.filter(Boolean);
 
-  // Derive WhatsApp phone number & Email
+  // Derive WhatsApp phone number & Email (only if manually entered)
   const rawWhatsApp = project.sellerWhatsapp || project.whatsappNumber || (project.sellerContact && !project.sellerContact.includes('@') ? project.sellerContact : '');
-  const emailAddress = project.sellerEmail || (project.sellerContact && project.sellerContact.includes('@') ? project.sellerContact : '');
+  const emailAddress = (project.sellerEmail && project.sellerEmail.trim()) ? project.sellerEmail.trim() : '';
 
   const numericOnly = rawWhatsApp.replace(/[^0-9]/g, '');
   // If local Pakistani 03XX number, convert to international 923XX for WhatsApp wa.me
@@ -87,10 +96,21 @@ export const ProjectDetail: React.FC<ProjectDetailProps> = ({
     }
   };
 
-  const handleDelete = () => {
-    if (window.confirm('Are you sure you want to delete this listing? This action cannot be undone.')) {
+  const handleConfirmDelete = async () => {
+    try {
       setIsDeleting(true);
-      onDelete(project.id);
+      setShowDeleteModal(false);
+      if (typeof window !== 'undefined' && window.history) {
+        window.history.pushState({}, '', '/');
+      }
+      if (onDelete) {
+        await onDelete(project.id);
+      }
+      onBack();
+    } catch (err: any) {
+      console.error("Error deleting project:", err);
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -137,27 +157,56 @@ export const ProjectDetail: React.FC<ProjectDetailProps> = ({
             <button
               id="btn-owner-toggle-sold"
               onClick={() => onToggleStatus(project)}
-              className={`text-xs sm:text-sm font-medium px-3 py-1.5 rounded-lg border transition-colors ${
+              className="text-xs sm:text-sm font-semibold px-3 py-1.5 rounded-lg border transition-all cursor-pointer shadow-2xs hover:opacity-85 active:scale-95"
+              style={
                 isSold
-                  ? 'border-emerald-600 text-emerald-700 bg-emerald-50 hover:bg-emerald-100'
-                  : 'border-slate-300 text-slate-700 hover:bg-slate-100'
-              }`}
+                  ? {
+                      backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                      borderColor: 'rgba(16, 185, 129, 0.4)',
+                      color: '#10b981',
+                    }
+                  : {
+                      backgroundColor: 'var(--app-card-bg)',
+                      borderColor: 'var(--app-card-border)',
+                      color: 'var(--app-text-primary)',
+                    }
+              }
             >
               {isSold ? 'Reactivate Listing' : 'Mark as Sold'}
             </button>
+            {onPromote && (
+              <button
+                id="btn-owner-promote"
+                onClick={() => onPromote(project)}
+                className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold px-3 py-1.5 rounded-lg border transition-all cursor-pointer shadow-2xs hover:shadow-xs"
+                style={{
+                  backgroundColor: isFeatured ? 'rgba(245, 158, 11, 0.12)' : 'var(--app-card-bg)',
+                  borderColor: isFeatured ? 'rgba(245, 158, 11, 0.45)' : 'var(--app-card-border)',
+                  color: isFeatured ? '#d97706' : 'var(--app-text-primary)',
+                }}
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                <span>{isFeatured ? `Promoted (${remainingDays}d left)` : 'Promote Project'}</span>
+              </button>
+            )}
             <button
               id="btn-owner-edit"
               onClick={() => onEdit(project)}
-              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 transition-colors"
+              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold px-3 py-1.5 rounded-lg border transition-all cursor-pointer shadow-2xs hover:shadow-xs"
+              style={{
+                backgroundColor: 'var(--app-card-bg)',
+                borderColor: 'var(--app-card-border)',
+                color: 'var(--app-text-primary)',
+              }}
             >
               <Edit className="w-3.5 h-3.5" />
               <span>Edit</span>
             </button>
             <button
               id="btn-owner-delete"
-              onClick={handleDelete}
+              onClick={() => setShowDeleteModal(true)}
               disabled={isDeleting}
-              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 transition-colors"
+              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold px-3 py-1.5 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/40 hover:bg-red-100 dark:hover:bg-red-950/70 text-red-600 dark:text-red-400 transition-colors cursor-pointer disabled:opacity-50"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>{isDeleting ? 'Deleting...' : 'Delete'}</span>
@@ -293,18 +342,26 @@ export const ProjectDetail: React.FC<ProjectDetailProps> = ({
             }}
           >
             {/* Status & Date */}
-            <div className="flex items-center justify-between gap-2 text-xs mb-2" style={{ color: 'var(--app-text-muted)' }}>
+            <div className="flex items-center justify-between gap-2 text-xs mb-2 flex-wrap" style={{ color: 'var(--app-text-muted)' }}>
               <span className="flex items-center gap-1">
                 <Calendar className="w-3.5 h-3.5 shrink-0" />
                 Listed on {formattedDate}
               </span>
-              <span
-                className={`font-semibold px-2 py-0.5 rounded text-[11px] ${
-                  isSold ? 'bg-slate-100 text-slate-700' : 'bg-emerald-50 text-emerald-700'
-                }`}
-              >
-                {isSold ? 'Marked as Sold' : 'Available'}
-              </span>
+              <div className="flex items-center gap-1.5">
+                {isFeatured && (
+                  <span className="bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 font-black px-2 py-0.5 rounded text-[10px] uppercase tracking-wider flex items-center gap-1 shadow-[0_0_10px_rgba(245,158,11,0.5)]">
+                    <Sparkles className="w-3 h-3 fill-slate-950" />
+                    <span>Featured ({remainingDays}d)</span>
+                  </span>
+                )}
+                <span
+                  className={`font-semibold px-2 py-0.5 rounded text-[11px] ${
+                    isSold ? 'bg-slate-100 text-slate-700' : 'bg-emerald-50 text-emerald-700'
+                  }`}
+                >
+                  {isSold ? 'Marked as Sold' : 'Available'}
+                </span>
+              </div>
             </div>
 
             {/* Title with responsive scaling and break-words */}
@@ -387,7 +444,7 @@ export const ProjectDetail: React.FC<ProjectDetailProps> = ({
                     }}
                   >
                     <LogIn className="w-4 h-4" />
-                    <span>Login / Sign In to View Seller Contact Details</span>
+                    <span>Sign in to view WhatsApp contact details</span>
                   </button>
                 </div>
 
@@ -406,28 +463,28 @@ export const ProjectDetail: React.FC<ProjectDetailProps> = ({
                 }}
               >
                 <div className="flex items-center gap-3">
-                  {project.sellerPhotoURL ? (
-                    <img
-                      src={project.sellerPhotoURL}
-                      alt={project.sellerName}
-                      className="w-12 h-12 rounded-full object-cover border border-slate-300 shrink-0"
-                      referrerPolicy="no-referrer"
-                    />
-                  ) : (
-                    <div className="w-12 h-12 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-base shrink-0">
-                      <User className="w-6 h-6" />
-                    </div>
-                  )}
+                  <div
+                    className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 border"
+                    style={{
+                      backgroundColor: 'var(--app-chip-bg)',
+                      borderColor: 'var(--app-card-border)',
+                      color: 'var(--app-accent)',
+                    }}
+                  >
+                    <GraduationCap className="w-6 h-6 text-blue-600" />
+                  </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <h4 className="font-semibold text-slate-900 text-sm truncate" style={{ color: 'var(--app-text-primary)' }}>
-                        {project.sellerName}
+                      <h4 className="font-semibold text-sm truncate" style={{ color: 'var(--app-text-primary)' }}>
+                        Student at {project.university || 'UET Lahore'}
                       </h4>
-                      <span className="inline-flex items-center text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded font-medium">
+                      <span className="inline-flex items-center text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-medium">
                         Seller
                       </span>
                     </div>
-                    <p className="text-xs text-slate-500" style={{ color: 'var(--app-text-muted)' }}>DLD Student / Hardware Creator</p>
+                    <p className="text-xs" style={{ color: 'var(--app-text-muted)' }}>
+                      Campus Student • {project.university || 'UET Lahore'}
+                    </p>
                   </div>
                 </div>
 
@@ -515,7 +572,7 @@ export const ProjectDetail: React.FC<ProjectDetailProps> = ({
                   <a
                     id="btn-chat-whatsapp"
                     href={`https://wa.me/${whatsappNumber}?text=${encodeURIComponent(
-                      `Hi ${project.sellerName}, I saw your DLD project "${project.title}" on LogicTrade listed for Rs. ${formattedPrice} PKR. I would like to buy it!`
+                      `Hi, I saw your DLD project "${project.title}" on LogicTrade listed for Rs. ${formattedPrice} PKR. I would like to buy it!`
                     )}`}
                     target="_blank"
                     rel="noopener noreferrer"
@@ -588,6 +645,65 @@ export const ProjectDetail: React.FC<ProjectDetailProps> = ({
             />
             <div className="mt-3 text-center text-white/80 text-xs">
               {project.title} &mdash; Photo {selectedImageIndex + 1} of {images.length}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* In-App Delete Confirmation Modal (Guaranteed to work in iframe) */}
+      {showDeleteModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div
+            className="max-w-md w-full rounded-2xl p-6 shadow-2xl border flex flex-col gap-4"
+            style={{
+              backgroundColor: 'var(--app-card-bg)',
+              borderColor: 'var(--app-card-border)',
+              color: 'var(--app-text-primary)',
+            }}
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-red-500/10 text-red-500 flex items-center justify-center shrink-0 border border-red-500/20">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold" style={{ color: 'var(--app-text-primary)' }}>
+                  Delete Project Listing?
+                </h3>
+                <p className="text-xs" style={{ color: 'var(--app-text-muted)' }}>
+                  Permanent removal from marketplace
+                </p>
+              </div>
+            </div>
+
+            <p className="text-sm leading-relaxed" style={{ color: 'var(--app-text-secondary)' }}>
+              Are you sure you want to delete <span className="font-semibold">"{project.title}"</span>? This will permanently remove this listing from LogicTrade.
+            </p>
+
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                id="btn-cancel-delete-detail"
+                onClick={() => setShowDeleteModal(false)}
+                disabled={isDeleting}
+                className="px-4 py-2 text-sm font-semibold rounded-xl border transition-all cursor-pointer shadow-2xs hover:shadow-xs"
+                style={{
+                  backgroundColor: 'var(--app-bg)',
+                  borderColor: 'var(--app-card-border)',
+                  color: 'var(--app-text-primary)',
+                }}
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                id="btn-confirm-delete-detail"
+                disabled={isDeleting}
+                onClick={handleConfirmDelete}
+                className="px-4 py-2 text-sm font-semibold rounded-xl bg-red-600 hover:bg-red-700 text-white shadow-sm transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+              >
+                {isDeleting ? 'Deleting...' : 'Yes, Delete Listing'}
+              </button>
             </div>
           </div>
         </div>

@@ -28,7 +28,30 @@
         "images": { "type": "array", "description": "1 to 3 images of circuit/screenshot" },
         "imageURLs": { "type": "array", "description": "List of image URLs" },
         "status": { "type": "string", "description": "active or sold" },
-        "createdAt": { "type": "number", "description": "Epoch timestamp in ms or serverTimestamp" }
+        "createdAt": { "type": "number", "description": "Epoch timestamp in ms or serverTimestamp" },
+        "isFeatured": { "type": "boolean", "description": "Whether listing is promoted/featured on homepage carousel" },
+        "featuredUntil": { "type": "number", "description": "Epoch ms expiration timestamp for featured badge" }
+      }
+    },
+    "FeaturedRequest": {
+      "collection": "featuredRequests",
+      "fields": {
+        "id": { "type": "string", "description": "Document ID" },
+        "projectId": { "type": "string", "description": "Target project document ID" },
+        "projectTitle": { "type": "string", "description": "Title of the project being featured" },
+        "sellerId": { "type": "string", "description": "UID of the seller submitting payment" },
+        "sellerName": { "type": "string", "description": "Name of the seller" },
+        "sellerEmail": { "type": "string", "description": "Email of the seller" },
+        "sellerContact": { "type": "string", "description": "WhatsApp or contact number of seller" },
+        "durationDays": { "type": "number", "description": "Duration in days: 7 or 30" },
+        "amountPkr": { "type": "number", "description": "Amount in PKR: 250 or 500" },
+        "paymentMethod": { "type": "string", "description": "JazzCash, EasyPaisa, or Bank Transfer" },
+        "receiptUrl": { "type": "string", "description": "Uploaded screenshot/receipt image URL" },
+        "trxId": { "type": "string", "description": "Transaction reference ID provided by sender" },
+        "status": { "type": "string", "description": "pending, approved, or rejected" },
+        "rejectionReason": { "type": "string", "description": "Optional admin note if rejected" },
+        "createdAt": { "type": "number", "description": "Submission timestamp" },
+        "approvedAt": { "type": "number", "description": "Approval timestamp" }
       }
     },
     "SystemSetting": {

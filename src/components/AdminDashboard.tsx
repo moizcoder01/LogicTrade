@@ -44,7 +44,9 @@ import {
   AlertCircle,
   Edit,
   UserCheck,
+  Sparkles,
 } from 'lucide-react';
+import { FeaturedRequestsTab } from './FeaturedRequestsTab';
 
 interface AdminDashboardProps {
   currentUser: AppUser | null;
@@ -69,11 +71,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onBackToHome,
 }) => {
   // Navigation tabs within Admin
-  const [activeTab, setActiveTab] = useState<'listings' | 'security' | 'imgbb' | 'database'>('listings');
+  const [activeTab, setActiveTab] = useState<'listings' | 'featured' | 'security' | 'imgbb' | 'database'>('listings');
 
   // Search & Filter state
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'sold'>('all');
+  const [adminProjectToDelete, setAdminProjectToDelete] = useState<ProjectItem | null>(null);
 
   // ImgBB state
   const [imgbbKeyInput, setImgbbKeyInput] = useState(getImgbbApiKey());
@@ -390,11 +393,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   ? 'Create Admin Master Password'
                   : 'Administrative Security Vault'}
               </h1>
-              <p className="text-xs sm:text-sm text-slate-400 max-w-md mx-auto">
-                {!securityStatus.isInitialized
-                  ? 'Welcome to LogicTrade Administration. No admin password exists yet. Create your permanent master password now. Once created, only this password will be accepted — no default passwords or other keys exist.'
-                  : 'Access to the administration terminal is guarded exclusively by the master password created during first-time setup. Only this password is accepted.'}
-              </p>
             </div>
 
             {/* Lockout Warning Banner if rate-limited */}
@@ -443,16 +441,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             {/* CASE 1: FIRST-TIME SETUP FORM */}
             {!securityStatus.isInitialized ? (
               <form onSubmit={handleFirstTimeSetup} className="space-y-4">
-                <div className="p-4 bg-amber-950/30 border border-amber-800/50 rounded-2xl text-xs text-amber-300/90 mb-2 space-y-1">
-                  <div className="font-bold flex items-center gap-1.5 text-amber-200">
-                    <Key className="w-4 h-4 text-amber-400" />
-                    <span>One-Time Password Initialization</span>
-                  </div>
-                  <p className="text-[11px] text-amber-300/80">
-                    The password you create here will be cryptographically salted (128-bit random salt) and hashed with SHA-256. From this moment on, this will be your <strong>only</strong> valid admin password.
-                  </p>
-                </div>
-
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                     Create Master Admin Password:
@@ -570,10 +558,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </span>
                     <span>5-min lockout after 5 fails</span>
                   </div>
-                </div>
-
-                <div className="p-3 bg-slate-900/80 border border-slate-800 rounded-xl text-[11px] text-slate-400 leading-relaxed">
-                  <strong>Notice:</strong> Only the password configured during first-time setup is valid. All default credentials and unauthorized passwords are permanently rejected.
                 </div>
 
                 {/* Submit Button */}
@@ -696,7 +680,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       >
         <button
           onClick={() => setActiveTab('listings')}
-          className={`pb-3 px-3 flex items-center gap-2 border-b-2 transition-colors whitespace-nowrap ${
+          className={`pb-3 px-3 flex items-center gap-2 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'listings'
               ? 'border-purple-600 text-purple-700 font-bold'
               : 'border-transparent text-slate-500 hover:text-slate-900'
@@ -704,6 +688,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         >
           <Layers className="w-4 h-4" />
           <span>Marketplace Listings ({projects.length})</span>
+        </button>
+
+        <button
+          id="admin-tab-featured"
+          onClick={() => setActiveTab('featured')}
+          className={`pb-3 px-3 flex items-center gap-2 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+            activeTab === 'featured'
+              ? 'border-amber-500 text-amber-600 font-bold'
+              : 'border-transparent text-slate-500 hover:text-slate-900'
+          }`}
+        >
+          <Sparkles className="w-4 h-4 text-amber-500" />
+          <span>Featured Requests</span>
         </button>
 
         <button
@@ -930,18 +927,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           </button>
 
                           <button
-                            onClick={() => {
-                              if (
-                                window.confirm(
-                                  `Administrator Action: Delete "${project.title}" from marketplace?`
-                                )
-                              ) {
-                                onDeleteProject(project.id);
-                                logAuditEntry(`Deleted project "${project.title}" (${project.id})`, 'warning');
-                              }
-                            }}
+                            onClick={() => setAdminProjectToDelete(project)}
                             title="Delete listing"
-                            className="p-1.5 text-red-400 hover:text-red-600 rounded hover:bg-red-50 transition-colors"
+                            className="p-1.5 text-red-500 hover:text-red-700 rounded-lg hover:bg-red-50 transition-colors cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -954,6 +942,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </table>
           </div>
         </div>
+      )}
+
+      {/* TAB 1.5: FEATURED LISTING REQUESTS & APPROVALS */}
+      {activeTab === 'featured' && (
+        <FeaturedRequestsTab
+          projects={projects}
+          currentUser={currentUser}
+          onSelectProject={onSelectProject}
+        />
       )}
 
       {/* TAB 2: HARDENED SECURITY & MASTER PASSWORD */}
@@ -1375,6 +1372,53 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
           <div className="text-xs text-slate-500 border-t border-slate-100 pt-3">
             Admin privilege allows updating project availability or removing outdated lab hardware across all students.
+          </div>
+        </div>
+      )}
+
+      {/* Admin Delete Confirmation Modal */}
+      {adminProjectToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="max-w-md w-full bg-white rounded-2xl p-6 shadow-2xl border border-slate-200 flex flex-col gap-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Admin: Delete Project Listing?
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Permanent removal from marketplace
+                </p>
+              </div>
+            </div>
+
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Are you sure you want to delete <span className="font-semibold text-slate-900">"{adminProjectToDelete.title}"</span>? This will permanently remove the listing and its record.
+            </p>
+
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setAdminProjectToDelete(null)}
+                className="px-4 py-2 text-sm font-semibold rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-100 transition-all cursor-pointer"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onDeleteProject(adminProjectToDelete.id);
+                  logAuditEntry(`Deleted project "${adminProjectToDelete.title}" (${adminProjectToDelete.id})`, 'warning');
+                  setAdminProjectToDelete(null);
+                }}
+                className="px-4 py-2 text-sm font-semibold rounded-xl bg-red-600 hover:bg-red-700 text-white shadow-sm transition-all cursor-pointer flex items-center gap-1.5"
+              >
+                Yes, Delete Listing
+              </button>
+            </div>
           </div>
         </div>
       )}

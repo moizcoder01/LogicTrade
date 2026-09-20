@@ -25,7 +25,7 @@ import {
   OperationType,
   handleFirestoreError,
 } from './firebase';
-import { AppUser, ProjectItem } from './types';
+import { AppUser, ProjectItem, isProjectFeatured } from './types';
 import { SAMPLE_PROJECTS } from './sampleData';
 import { Navbar } from './components/Navbar';
 import { ProjectCard } from './components/ProjectCard';
@@ -33,6 +33,7 @@ import { ProjectDetail } from './components/ProjectDetail';
 import { PostProjectModal } from './components/PostProjectModal';
 import { MyListings } from './components/MyListings';
 import { AdminDashboard } from './components/AdminDashboard';
+import { PromoteProjectModal } from './components/PromoteProjectModal';
 import {
   Search,
   Cpu,
@@ -58,6 +59,7 @@ export default function App() {
   const [activeView, setActiveView] = useState<'home' | 'post' | 'my-listings' | 'detail' | 'admin'>('home');
   const [selectedProject, setSelectedProject] = useState<ProjectItem | null>(null);
   const [editingProject, setEditingProject] = useState<ProjectItem | null>(null);
+  const [promotingProject, setPromotingProject] = useState<ProjectItem | null>(null);
   const [isPostModalOpen, setIsPostModalOpen] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -150,6 +152,8 @@ export default function App() {
             status: data.status === 'sold' ? 'sold' : 'active',
             isNegotiable: data.isNegotiable ?? true,
             createdAt: createdAtMs,
+            isFeatured: Boolean(data.isFeatured),
+            featuredUntil: data.featuredUntil || null,
           });
         });
         setProjects(items);
@@ -230,7 +234,8 @@ export default function App() {
           sellerId: auth.currentUser?.uid || user?.uid || '',
           sellerName: auth.currentUser?.displayName || user?.name || 'Anonymous Student',
           sellerPhotoURL: auth.currentUser?.photoURL || user?.photoURL || '',
-          sellerEmail: auth.currentUser?.email || user?.email || '',
+          sellerEmail: sample.sellerEmail || '',
+          university: sample.university || 'UET Lahore',
           sellerWhatsapp: sample.whatsappNumber || sample.sellerContact || '',
           whatsappNumber: sample.whatsappNumber || sample.sellerContact || '',
           sellerContact: sample.sellerContact || sample.whatsappNumber || '',
@@ -265,10 +270,11 @@ export default function App() {
 
         const updatePayload = sanitizeFirestorePayload({
           ...projectData,
-          sellerEmail: projectData.sellerEmail || auth.currentUser?.email || user?.email || '',
+          sellerEmail: (projectData.sellerEmail && projectData.sellerEmail.trim()) ? projectData.sellerEmail.trim() : '',
           sellerWhatsapp: projectData.sellerWhatsapp || projectData.whatsappNumber || projectData.sellerContact || '',
           whatsappNumber: projectData.whatsappNumber || projectData.sellerWhatsapp || projectData.sellerContact || '',
           sellerContact: projectData.sellerContact || projectData.sellerWhatsapp || projectData.whatsappNumber || '',
+          university: projectData.university?.trim() || 'UET Lahore',
           images: imageURLsArray,
           imageURLs: imageURLsArray,
           updatedAt: serverTimestamp(),
@@ -282,8 +288,9 @@ export default function App() {
         // Create new
         const activeSellerId = auth.currentUser?.uid || user?.uid || projectData.sellerId || '';
         const activeSellerName = auth.currentUser?.displayName || user?.name || projectData.sellerName || 'Anonymous Student';
-        const activeSellerEmail = projectData.sellerEmail || auth.currentUser?.email || user?.email || '';
+        const activeSellerEmail = (projectData.sellerEmail && projectData.sellerEmail.trim()) ? projectData.sellerEmail.trim() : '';
         const activeSellerWhatsapp = projectData.sellerWhatsapp || projectData.whatsappNumber || projectData.sellerContact || '';
+        const activeUniversity = projectData.university?.trim() || 'UET Lahore';
         const imageURLsArray = Array.isArray(projectData.imageURLs) && projectData.imageURLs.length > 0
           ? projectData.imageURLs
           : (Array.isArray(projectData.images) && projectData.images.length > 0 ? projectData.images : []);
@@ -297,6 +304,7 @@ export default function App() {
           sellerWhatsapp: activeSellerWhatsapp,
           whatsappNumber: activeSellerWhatsapp,
           sellerContact: activeSellerWhatsapp,
+          university: activeUniversity,
           title: projectData.title || '',
           description: projectData.description || '',
           price: Number(projectData.price) || 0,
@@ -342,18 +350,22 @@ export default function App() {
   // Delete project
   const handleDeleteProject = async (projectId: string) => {
     try {
-      await deleteDoc(doc(db, 'projects', projectId));
-      showToast('Listing removed from marketplace');
+      // Optimistically update local project list immediately
+      setProjects((prev) => prev.filter((p) => p.id !== projectId));
       if (selectedProject?.id === projectId) {
         setSelectedProject(null);
         setActiveView('home');
       }
+
+      await deleteDoc(doc(db, 'projects', projectId));
+      showToast('Listing removed from marketplace');
     } catch (err: any) {
       if (err.code === 'permission-denied') {
         handleFirestoreError(err, OperationType.DELETE, `projects/${projectId}`);
       }
       console.error('Error deleting project:', err);
-      showToast('Failed to delete project: ' + err.message, 'error');
+      showToast('Failed to delete project: ' + (err.message || 'Permission denied'), 'error');
+      throw err;
     }
   };
 
@@ -401,10 +413,26 @@ export default function App() {
     setIsPostModalOpen(true);
   };
 
-  // Search filtering by project title
-  const filteredProjects = projects.filter((project) =>
-    project.title.toLowerCase().includes(searchQuery.toLowerCase().trim())
-  );
+  // Search filtering by project title with Top-Priority Featured Sorting
+  const filteredProjects = projects
+    .filter((project) =>
+      project.title.toLowerCase().includes(searchQuery.toLowerCase().trim())
+    )
+    .sort((a, b) => {
+      const aFeatured = isProjectFeatured(a);
+      const bFeatured = isProjectFeatured(b);
+
+      // 1. Primary rule: Active featured listings are always rendered FIRST at the top of the feed grid
+      if (aFeatured && !bFeatured) return -1;
+      if (!aFeatured && bFeatured) return 1;
+
+      // 2. Active/available projects before sold ones
+      if (a.status === 'active' && b.status === 'sold') return -1;
+      if (a.status === 'sold' && b.status === 'active') return 1;
+
+      // 3. Newest first within the same priority bracket
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
 
   return (
     <div
@@ -490,6 +518,7 @@ export default function App() {
             onEdit={(proj) => handleOpenEdit(proj)}
             onDelete={(id) => handleDeleteProject(id)}
             onToggleStatus={(proj) => handleToggleSoldStatus(proj)}
+            onPromote={(proj) => setPromotingProject(proj)}
             onLogin={handleGoogleSignIn}
           />
         ) : activeView === 'my-listings' ? (
@@ -500,6 +529,7 @@ export default function App() {
             onEditProject={handleOpenEdit}
             onDeleteProject={handleDeleteProject}
             onToggleStatus={handleToggleSoldStatus}
+            onPromoteProject={(proj) => setPromotingProject(proj)}
             onPostNew={() => {
               setEditingProject(null);
               setIsPostModalOpen(true);
@@ -724,6 +754,18 @@ export default function App() {
         }}
         onSubmit={handleSaveProject}
         onPromptLogin={handleGoogleSignIn}
+      />
+
+      {/* Promote / Feature Project Modal */}
+      <PromoteProjectModal
+        isOpen={Boolean(promotingProject)}
+        project={promotingProject}
+        user={user}
+        onClose={() => setPromotingProject(null)}
+        onSuccess={() => {
+          showToast('Payment verification submitted! Admin will review and activate your Featured badge.');
+          setPromotingProject(null);
+        }}
       />
     </div>
   );
