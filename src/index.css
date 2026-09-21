@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 /* =========================================================================
    LogicTrade Multi-Theme System
    - Nordic Cobalt (Crisp Engineering Light)

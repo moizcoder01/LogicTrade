@@ -892,8 +892,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 }}
                                 title={`Unique Project ID: ${project.id}`}
                               >
-                                <span className="text-[9px] uppercase tracking-wider font-bold text-amber-500">ID:</span>
-                                <span className="font-mono text-slate-800 dark:text-slate-100">{project.id}</span>
+                                <span className="text-[9px] uppercase tracking-wider font-bold text-amber-600 dark:text-amber-400">ID:</span>
+                                <span className="font-mono font-semibold" style={{ color: 'var(--app-text-primary)' }}>{project.id}</span>
                               </span>
 
                               <button

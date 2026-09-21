@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ProjectItem, AppUser, isProjectFeatured, getFeaturedRemainingDays } from '../types';
+import { useTheme } from '../context/ThemeContext';
 import { checkIsAdmin } from '../utils/adminAuth';
 import { doc, deleteDoc } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -49,6 +50,7 @@ export const ProjectDetail: React.FC<ProjectDetailProps> = ({
   onPromote,
   onLogin,
 }) => {
+  const { isDark } = useTheme();
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [copiedContact, setCopiedContact] = useState(false);
   const [copiedEmail, setCopiedEmail] = useState(false);
@@ -213,10 +215,17 @@ export const ProjectDetail: React.FC<ProjectDetailProps> = ({
               id="btn-owner-delete"
               onClick={() => setShowDeleteModal(true)}
               disabled={isDeleting}
-              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold px-3 py-1.5 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/40 hover:bg-red-100 dark:hover:bg-red-950/70 text-red-600 dark:text-red-400 transition-colors cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold px-3 py-1.5 rounded-lg border transition-all cursor-pointer shadow-2xs hover:shadow-xs hover:opacity-90 active:scale-95 disabled:opacity-50"
+              style={{
+                backgroundColor: isDark ? 'rgba(239, 68, 68, 0.16)' : '#fee2e2',
+                borderColor: isDark ? 'rgba(239, 68, 68, 0.45)' : '#fca5a5',
+                color: isDark ? '#fca5a5' : '#b91c1c',
+              }}
             >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>{isDeleting ? 'Deleting...' : 'Delete'}</span>
+              <Trash2 className="w-3.5 h-3.5 shrink-0" style={{ color: isDark ? '#fca5a5' : '#b91c1c' }} />
+              <span className="font-bold" style={{ color: isDark ? '#fca5a5' : '#b91c1c' }}>
+                {isDeleting ? 'Deleting...' : 'Delete'}
+              </span>
             </button>
           </div>
         )}
@@ -381,8 +390,8 @@ export const ProjectDetail: React.FC<ProjectDetailProps> = ({
                 }}
                 title={`Unique Project ID: ${project.id}`}
               >
-                <span className="text-[10px] font-bold uppercase tracking-wider text-amber-500">Project ID:</span>
-                <span className="font-semibold text-slate-800 dark:text-slate-100">{project.id}</span>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">Project ID:</span>
+                <span className="font-semibold" style={{ color: 'var(--app-text-primary)' }}>{project.id}</span>
               </span>
 
               <button
@@ -390,17 +399,18 @@ export const ProjectDetail: React.FC<ProjectDetailProps> = ({
                 id="btn-detail-copy-id"
                 onClick={handleCopyProjectId}
                 title="Copy unique Project ID"
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-slate-500/15 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors text-[11px] cursor-pointer"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-slate-500/15 transition-colors text-[11px] cursor-pointer"
+                style={{ color: 'var(--app-text-muted)' }}
               >
                 {copiedProjectId ? (
-                  <span className="inline-flex items-center gap-1 text-emerald-500 font-bold">
-                    <Check className="w-3.5 h-3.5 text-emerald-500" />
+                  <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-bold">
+                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                     Copied
                   </span>
                 ) : (
                   <>
                     <Copy className="w-3.5 h-3.5" />
-                    <span className="text-[11px] opacity-75">Copy</span>
+                    <span className="text-[11px] opacity-90">Copy</span>
                   </>
                 )}
               </button>
