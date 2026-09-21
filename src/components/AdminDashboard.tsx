@@ -3,15 +3,14 @@ import { ProjectItem, AppUser } from '../types';
 import { getImgbbApiKey, setImgbbApiKey } from '../utils/imageUpload';
 import {
   checkIsAdmin,
+  validateAdminSession,
   verifyAdminPassword,
   clearAdminSession,
   getAdminSecurityStatus,
   getSessionRemainingMinutes,
   validatePasswordStrength,
-  setupFirstTimeAdminPassword,
   syncAdminSecurityConfig,
   changeAdminPassword,
-  resetAdminPasswordToSetupMode,
   getAdminAuditLog,
   clearAdminAuditLog,
   AdminAuditEntry,
@@ -45,8 +44,11 @@ import {
   Edit,
   UserCheck,
   Sparkles,
+  Copy,
 } from 'lucide-react';
-import { FeaturedRequestsTab } from './FeaturedRequestsTab';
+import { isProjectFeatured, getFeaturedRemainingDays } from '../types';
+import { db } from '../firebase';
+import { doc, updateDoc, Timestamp } from 'firebase/firestore';
 
 interface AdminDashboardProps {
   currentUser: AppUser | null;
@@ -71,12 +73,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onBackToHome,
 }) => {
   // Navigation tabs within Admin
-  const [activeTab, setActiveTab] = useState<'listings' | 'featured' | 'security' | 'imgbb' | 'database'>('listings');
+  const [activeTab, setActiveTab] = useState<'listings' | 'security' | 'imgbb' | 'database'>('listings');
 
   // Search & Filter state
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'sold'>('all');
+  const [featuredFilter, setFeaturedFilter] = useState<'all' | 'featured' | 'standard'>('all');
+  const [processingFeatureId, setProcessingFeatureId] = useState<string | null>(null);
+  const [featuredActionToast, setFeaturedActionToast] = useState<string | null>(null);
   const [adminProjectToDelete, setAdminProjectToDelete] = useState<ProjectItem | null>(null);
+  const [copiedProjectId, setCopiedProjectId] = useState<string | null>(null);
 
   // ImgBB state
   const [imgbbKeyInput, setImgbbKeyInput] = useState(getImgbbApiKey());
@@ -101,6 +107,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // State to re-trigger security evaluation
   const [sessionNonce, setSessionNonce] = useState(0);
+  const [isVerifyingSession, setIsVerifyingSession] = useState(false);
 
   // Check admin authorization (strict master key session)
   const hasAdminAccess = checkIsAdmin(currentUser);
@@ -119,8 +126,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     syncAdminSecurityConfig().then(() => {
       if (isMounted) {
         setSecurityStatus(getAdminSecurityStatus());
+        setSessionNonce((prev) => prev + 1);
       }
-    });
+    }).catch(() => {});
+
     return () => {
       isMounted = false;
     };
@@ -138,48 +147,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const interval = setInterval(updateStats, 1000);
     return () => clearInterval(interval);
   }, [sessionNonce]);
-
-  // First-time setup handler: creates master password (the ONLY accepted password)
-  const handleFirstTimeSetup = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setGateErrorMessage(null);
-    setGateSuccessMessage(null);
-
-    const pwd = passwordInput.trim();
-    const confirmPwd = confirmPasswordInput.trim();
-
-    if (!pwd) {
-      setGateErrorMessage('Please enter an admin password.');
-      return;
-    }
-    if (pwd.length < 6) {
-      setGateErrorMessage('Admin password must be at least 6 characters in length.');
-      return;
-    }
-    if (pwd !== confirmPwd) {
-      setGateErrorMessage('Passwords do not match. Please enter matching passwords.');
-      return;
-    }
-
-    setIsSubmittingPassword(true);
-    try {
-      const result = await setupFirstTimeAdminPassword(pwd);
-      if (result.success) {
-        setGateSuccessMessage('Admin password created successfully! Unlocking admin dashboard...');
-        setPasswordInput('');
-        setConfirmPasswordInput('');
-        setTimeout(() => {
-          setSessionNonce((prev) => prev + 1);
-        }, 400);
-      } else {
-        setGateErrorMessage(result.error || 'Failed to setup admin password.');
-      }
-    } catch (err: any) {
-      setGateErrorMessage('Security subsystem error: ' + err.message);
-    } finally {
-      setIsSubmittingPassword(false);
-    }
-  };
 
   // Handle password unlock submission for initialized password
   const handleUnlockSubmit = async (e: React.FormEvent) => {
@@ -248,19 +215,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setTimeout(() => setPasswordChangeSuccess(null), 5000);
     } else {
       setPasswordChangeError(res.error || 'Failed to update password.');
-    }
-  };
-
-  // Reset to First-Time Setup Mode
-  const handleResetToSetupMode = async () => {
-    if (
-      window.confirm(
-        'Reset admin credentials? This will clear the master password and return the system to First-Time Setup mode. You will be logged out immediately.'
-      )
-    ) {
-      await resetAdminPasswordToSetupMode();
-      setSessionNonce((prev) => prev + 1);
-      setGateSuccessMessage('Admin credentials reset. You can now set a new password on first login.');
     }
   };
 
@@ -334,20 +288,97 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Metrics
   const totalProjects = projects.length;
+  const featuredProjectsCount = projects.filter((p) => isProjectFeatured(p)).length;
   const activeProjects = projects.filter((p) => p.status === 'active').length;
   const soldProjects = projects.filter((p) => p.status === 'sold').length;
   const totalInventoryPKR = projects
     .filter((p) => p.status === 'active')
     .reduce((acc, curr) => acc + (Number(curr.price) || 0), 0);
 
-  // Filtered list
+  // Quick Feature Toggle Handlers
+  const handleFeatureForDays = async (project: ProjectItem, days: 7 | 30) => {
+    try {
+      setProcessingFeatureId(project.id);
+      const expirationDate = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+      const featuredUntilTimestamp = Timestamp.fromDate(expirationDate);
+
+      const projectRef = doc(db, 'projects', project.id);
+      await updateDoc(projectRef, {
+        isFeatured: true,
+        featuredUntil: featuredUntilTimestamp,
+      });
+
+      logAuditEntry(
+        `Feature Project (${days}d)`,
+        'success',
+        `Project "${project.title}" (ID: ${project.id}) featured until ${expirationDate.toLocaleDateString()}`
+      );
+
+      setFeaturedActionToast(
+        `"${project.title}" (ID: ${project.id}) is now Featured for ${days === 7 ? '7 Days' : '1 Month'}!`
+      );
+      setTimeout(() => setFeaturedActionToast(null), 4500);
+    } catch (err: any) {
+      console.error('Failed to feature project:', err);
+      alert('Failed to update feature status: ' + (err.message || err));
+    } finally {
+      setProcessingFeatureId(null);
+    }
+  };
+
+  const handleRemoveFeature = async (project: ProjectItem) => {
+    try {
+      setProcessingFeatureId(project.id);
+      const projectRef = doc(db, 'projects', project.id);
+      await updateDoc(projectRef, {
+        isFeatured: false,
+        featuredUntil: null,
+      });
+
+      logAuditEntry(
+        `Remove Feature`,
+        'info',
+        `Feature status removed from "${project.title}" (ID: ${project.id})`
+      );
+
+      setFeaturedActionToast(`Feature status removed from "${project.title}" (ID: ${project.id}).`);
+      setTimeout(() => setFeaturedActionToast(null), 4500);
+    } catch (err: any) {
+      console.error('Failed to remove feature:', err);
+      alert('Failed to remove feature: ' + (err.message || err));
+    } finally {
+      setProcessingFeatureId(null);
+    }
+  };
+
+  const handleCopyProjectId = (id: string, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    navigator.clipboard.writeText(id);
+    setCopiedProjectId(id);
+    setTimeout(() => {
+      setCopiedProjectId((prev) => (prev === id ? null : prev));
+    }, 2500);
+  };
+
+  // Filtered list (supports searching by Project ID, title, seller name, or components)
   const filteredProjects = projects.filter((p) => {
+    const term = searchTerm.toLowerCase().trim();
     const matchesSearch =
-      p.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.sellerName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.components.some((c) => c.toLowerCase().includes(searchTerm.toLowerCase()));
+      !term ||
+      p.id.toLowerCase().includes(term) ||
+      p.title.toLowerCase().includes(term) ||
+      p.sellerName.toLowerCase().includes(term) ||
+      (p.sellerContact && p.sellerContact.toLowerCase().includes(term)) ||
+      p.components.some((c) => c.toLowerCase().includes(term));
     const matchesStatus = statusFilter === 'all' ? true : p.status === statusFilter;
-    return matchesSearch && matchesStatus;
+    const isFeatured = isProjectFeatured(p);
+    const matchesFeatured =
+      featuredFilter === 'all'
+        ? true
+        : featuredFilter === 'featured'
+        ? isFeatured
+        : !isFeatured;
+    return matchesSearch && matchesStatus && matchesFeatured;
   });
 
   // Strength check for password update input
@@ -356,6 +387,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // =========================================================================
   // RENDER: SECURITY VAULT GATEKEEPER (If user is not authorized)
   // =========================================================================
+  if (isVerifyingSession) {
+    return (
+      <div className="min-h-[85vh] py-12 px-4 sm:px-6 flex items-center justify-center bg-slate-900 text-slate-100">
+        <div className="max-w-md w-full text-center space-y-4">
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-purple-950/60 border border-purple-600/40 text-purple-400 shadow-inner">
+            <RefreshCw className="w-8 h-8 text-purple-400 animate-spin" />
+          </div>
+          <h2 className="text-lg font-bold text-white font-mono">Verifying Security Session...</h2>
+          <p className="text-xs text-slate-400">Validating cryptographic session signature & enclave status</p>
+        </div>
+      </div>
+    );
+  }
+
   if (!hasAdminAccess) {
     return (
       <div className="min-h-[85vh] py-12 px-4 sm:px-6 flex items-center justify-center bg-slate-900 text-slate-100">
@@ -370,29 +415,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-purple-950/60 border border-purple-600/40 text-purple-400 mb-4 shadow-inner">
                 {securityStatus.isLockedOut ? (
                   <ShieldAlert className="w-8 h-8 text-red-500 animate-pulse" />
-                ) : !securityStatus.isInitialized ? (
-                  <UserCheck className="w-8 h-8 text-emerald-400" />
                 ) : (
                   <Lock className="w-8 h-8 text-purple-400" />
                 )}
               </div>
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-900 border border-slate-800 text-[11px] font-mono uppercase tracking-widest text-slate-400 mb-2">
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    !securityStatus.isInitialized
-                      ? 'bg-amber-400 animate-ping'
-                      : 'bg-purple-500 animate-ping'
-                  }`}
-                ></span>
-                <span>
-                  {!securityStatus.isInitialized ? 'First-Time Admin Setup' : 'Restricted Admin Portal'}
-                </span>
+                <span className="w-2 h-2 rounded-full bg-purple-500 animate-ping"></span>
+                <span>Restricted Admin Portal</span>
               </div>
               <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white mb-2">
-                {!securityStatus.isInitialized
-                  ? 'Create Admin Master Password'
-                  : 'Administrative Security Vault'}
+                Administrative Security Vault
               </h1>
+              <p className="text-xs text-slate-400 max-w-sm mx-auto">
+                Only authenticated administrators with the master password may access this terminal.
+              </p>
             </div>
 
             {/* Lockout Warning Banner if rate-limited */}
@@ -438,149 +474,77 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
             )}
 
-            {/* CASE 1: FIRST-TIME SETUP FORM */}
-            {!securityStatus.isInitialized ? (
-              <form onSubmit={handleFirstTimeSetup} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Create Master Admin Password:
+            {/* REGULAR ADMIN LOGIN FORM (ONLY ACCEPTS MASTER PASSWORD) */}
+            <form onSubmit={handleUnlockSubmit} className="space-y-4">
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="block text-xs font-semibold text-slate-300">
+                    Enter Admin Master Password:
                   </label>
-                  <div className="relative">
-                    <Key className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />
-                    <input
-                      type={showPassword ? 'text' : 'password'}
-                      value={passwordInput}
-                      onChange={(e) => setPasswordInput(e.target.value)}
-                      disabled={isSubmittingPassword}
-                      placeholder="Enter new master password (min 6 chars)..."
-                      className="w-full pl-10 pr-11 py-3 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 disabled:opacity-50 font-mono"
-                      autoFocus
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3.5 top-3.5 text-slate-500 hover:text-slate-300"
-                    >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
+                  <span className="text-[11px] text-emerald-400 font-mono flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                    Protected by Salted SHA-256
+                  </span>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Confirm Master Admin Password:
-                  </label>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />
-                    <input
-                      type={showConfirmPassword ? 'text' : 'password'}
-                      value={confirmPasswordInput}
-                      onChange={(e) => setConfirmPasswordInput(e.target.value)}
-                      disabled={isSubmittingPassword}
-                      placeholder="Repeat master password to confirm..."
-                      className="w-full pl-10 pr-11 py-3 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 disabled:opacity-50 font-mono"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                      className="absolute right-3.5 top-3.5 text-slate-500 hover:text-slate-300"
-                    >
-                      {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
+                <div className="relative">
+                  <Key className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />
+                  <input
+                    id="admin-vault-password-input"
+                    type={showPassword ? 'text' : 'password'}
+                    value={passwordInput}
+                    onChange={(e) => setPasswordInput(e.target.value)}
+                    disabled={securityStatus.isLockedOut || isSubmittingPassword}
+                    placeholder={
+                      securityStatus.isLockedOut
+                        ? `Locked (${securityStatus.lockoutRemainingSeconds}s remaining)`
+                        : 'Enter master password...'
+                    }
+                    className="w-full pl-10 pr-11 py-3 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 disabled:opacity-50 font-mono"
+                    autoFocus
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-3.5 top-3.5 text-slate-500 hover:text-slate-300"
+                    title={showPassword ? 'Hide password' : 'Show password'}
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
                 </div>
 
-                <button
-                  type="submit"
-                  disabled={isSubmittingPassword || !passwordInput || !confirmPasswordInput}
-                  className="w-full py-3.5 px-4 bg-gradient-to-r from-emerald-600 via-teal-600 to-blue-600 hover:from-emerald-500 hover:to-blue-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-bold rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 mt-2"
-                >
-                  {isSubmittingPassword ? (
-                    <>
-                      <RefreshCw className="w-4 h-4 animate-spin" />
-                      <span>Hashing & Activating Password...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Check className="w-4 h-4" />
-                      <span>Set Admin Password & Enter Terminal</span>
-                    </>
-                  )}
-                </button>
-              </form>
-            ) : (
-              /* CASE 2: REGULAR ADMIN LOGIN FORM (ONLY ACCEPTS INITIALIZED PASSWORD) */
-              <form onSubmit={handleUnlockSubmit} className="space-y-4">
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <label className="block text-xs font-semibold text-slate-300">
-                      Enter Admin Master Password:
-                    </label>
-                    <span className="text-[11px] text-emerald-400 font-mono flex items-center gap-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                      Password Active
-                    </span>
-                  </div>
-
-                  <div className="relative">
-                    <Key className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />
-                    <input
-                      id="admin-vault-password-input"
-                      type={showPassword ? 'text' : 'password'}
-                      value={passwordInput}
-                      onChange={(e) => setPasswordInput(e.target.value)}
-                      disabled={securityStatus.isLockedOut || isSubmittingPassword}
-                      placeholder={
-                        securityStatus.isLockedOut
-                          ? `Locked (${securityStatus.lockoutRemainingSeconds}s remaining)`
-                          : 'Enter your admin master password...'
-                      }
-                      className="w-full pl-10 pr-11 py-3 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 disabled:opacity-50 font-mono"
-                      autoFocus
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3.5 top-3.5 text-slate-500 hover:text-slate-300"
-                      title={showPassword ? 'Hide password' : 'Show password'}
-                    >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-
-                  {/* Brute-force warning indicator */}
-                  <div className="flex items-center justify-between text-[11px] text-slate-400 mt-2 px-1">
-                    <span>
-                      Failed attempts:{' '}
-                      <strong className="text-purple-400 font-mono">
-                        {securityStatus.failedAttempts} / 5
-                      </strong>
-                    </span>
-                    <span>5-min lockout after 5 fails</span>
-                  </div>
+                {/* Brute-force warning indicator */}
+                <div className="flex items-center justify-between text-[11px] text-slate-400 mt-2 px-1">
+                  <span>
+                    Failed attempts:{' '}
+                    <strong className="text-purple-400 font-mono">
+                      {securityStatus.failedAttempts} / 5
+                    </strong>
+                  </span>
+                  <span>Auto-lockout after 3 and 5 fails</span>
                 </div>
+              </div>
 
-                {/* Submit Button */}
-                <button
-                  id="btn-submit-vault-password"
-                  type="submit"
-                  disabled={securityStatus.isLockedOut || isSubmittingPassword || !passwordInput}
-                  className="w-full py-3 px-4 bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-xl shadow-lg transition-all flex items-center justify-center gap-2"
-                >
-                  {isSubmittingPassword ? (
-                    <>
-                      <RefreshCw className="w-4 h-4 animate-spin" />
-                      <span>Verifying Cryptographic Digest...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Unlock className="w-4 h-4" />
-                      <span>Authenticate & Enter Admin Panel</span>
-                    </>
-                  )}
-                </button>
-              </form>
-            )}
+              {/* Submit Button */}
+              <button
+                id="btn-submit-vault-password"
+                type="submit"
+                disabled={securityStatus.isLockedOut || isSubmittingPassword || !passwordInput}
+                className="w-full py-3 px-4 bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-xl shadow-lg transition-all flex items-center justify-center gap-2"
+              >
+                {isSubmittingPassword ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <span>Verifying Cryptographic Digest...</span>
+                  </>
+                ) : (
+                  <>
+                    <Unlock className="w-4 h-4" />
+                    <span>Authenticate & Enter Admin Panel</span>
+                  </>
+                )}
+              </button>
+            </form>
 
             <div className="flex items-center justify-between text-xs pt-4 mt-6 border-t border-slate-800">
               <button
@@ -660,7 +624,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </button>
 
           <button
-            onClick={onBackToHome}
+            onClick={() => {
+              clearAdminSession();
+              onBackToHome();
+            }}
             className="text-xs sm:text-sm font-medium px-3.5 py-1.5 rounded-xl border transition-colors cursor-pointer"
             style={{
               backgroundColor: 'var(--app-card-bg)',
@@ -687,20 +654,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           }`}
         >
           <Layers className="w-4 h-4" />
-          <span>Marketplace Listings ({projects.length})</span>
-        </button>
-
-        <button
-          id="admin-tab-featured"
-          onClick={() => setActiveTab('featured')}
-          className={`pb-3 px-3 flex items-center gap-2 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
-            activeTab === 'featured'
-              ? 'border-amber-500 text-amber-600 font-bold'
-              : 'border-transparent text-slate-500 hover:text-slate-900'
-          }`}
-        >
-          <Sparkles className="w-4 h-4 text-amber-500" />
-          <span>Featured Requests</span>
+          <span>Marketplace Listings & Feature Controls ({projects.length})</span>
         </button>
 
         <button
@@ -753,6 +707,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
           <div className="flex items-center justify-between text-slate-500 mb-1">
+            <span className="text-xs font-medium">Featured Listings</span>
+            <Sparkles className="w-4 h-4 text-amber-500" />
+          </div>
+          <div className="text-2xl font-bold text-amber-600">{featuredProjectsCount}</div>
+          <span className="text-[11px] text-slate-400">Active carousel highlights</span>
+        </div>
+
+        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
+          <div className="flex items-center justify-between text-slate-500 mb-1">
             <span className="text-xs font-medium">Available for Sale</span>
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
           </div>
@@ -768,50 +731,96 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="text-2xl font-bold text-slate-700">{soldProjects}</div>
           <span className="text-[11px] text-slate-400">Marked handed over</span>
         </div>
-
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-          <div className="flex items-center justify-between text-slate-500 mb-1">
-            <span className="text-xs font-medium">Active Inventory (PKR)</span>
-            <DollarSign className="w-4 h-4 text-blue-600" />
-          </div>
-          <div className="text-xl font-bold text-blue-700">
-            Rs. {totalInventoryPKR.toLocaleString()}
-          </div>
-          <span className="text-[11px] text-slate-400">Pakistani Rupees value</span>
-        </div>
       </div>
 
-      {/* TAB 1: LISTINGS MANAGEMENT */}
+      {/* Action Toast Notification */}
+      {featuredActionToast && (
+        <div className="p-3.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs font-semibold flex items-center justify-between shadow-xs animate-in fade-in">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>{featuredActionToast}</span>
+          </div>
+          <button
+            onClick={() => setFeaturedActionToast(null)}
+            className="text-amber-700 hover:text-amber-950 font-bold text-xs cursor-pointer p-1"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* TAB 1: LISTINGS MANAGEMENT & FEATURE CONTROLS */}
       {activeTab === 'listings' && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+        <div
+          className="rounded-2xl border shadow-2xs overflow-hidden"
+          style={{
+            backgroundColor: 'var(--app-card-bg)',
+            borderColor: 'var(--app-card-border)',
+          }}
+        >
           {/* Table Controls */}
-          <div className="p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div
+            className="p-4 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            style={{ borderColor: 'var(--app-card-border)' }}
+          >
             <div className="flex items-center gap-2">
-              <h3 className="font-bold text-slate-900 text-sm">
+              <h3
+                className="font-bold text-sm"
+                style={{ color: 'var(--app-text-primary)' }}
+              >
                 Hardware Projects Directory ({filteredProjects.length})
               </h3>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                <Search
+                  className="w-3.5 h-3.5 opacity-60 absolute left-2.5 top-2.5"
+                  style={{ color: 'var(--app-text-muted)' }}
+                />
                 <input
                   type="text"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Search projects or seller..."
-                  className="pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:ring-1 focus:ring-purple-500"
+                  placeholder="Search by project ID, title, or seller..."
+                  className="pl-8 pr-3 py-1.5 text-xs rounded-lg border focus:outline-none focus:ring-1 focus:ring-amber-500 w-56 sm:w-64"
+                  style={{
+                    backgroundColor: 'var(--app-input-bg)',
+                    borderColor: 'var(--app-input-border)',
+                    color: 'var(--app-text-primary)',
+                  }}
                 />
               </div>
 
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as any)}
-                className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 text-slate-700 bg-white"
+                className="text-xs px-2.5 py-1.5 rounded-lg border"
+                style={{
+                  backgroundColor: 'var(--app-input-bg)',
+                  borderColor: 'var(--app-input-border)',
+                  color: 'var(--app-text-primary)',
+                }}
               >
                 <option value="all">All Status</option>
                 <option value="active">Active</option>
                 <option value="sold">Sold</option>
+              </select>
+
+              <select
+                id="filter-admin-featured"
+                value={featuredFilter}
+                onChange={(e) => setFeaturedFilter(e.target.value as any)}
+                className="text-xs px-2.5 py-1.5 rounded-lg border"
+                style={{
+                  backgroundColor: 'var(--app-input-bg)',
+                  borderColor: 'var(--app-input-border)',
+                  color: 'var(--app-text-primary)',
+                }}
+              >
+                <option value="all">All Promotions</option>
+                <option value="featured">Featured Only ({featuredProjectsCount})</option>
+                <option value="standard">Standard Only</option>
               </select>
             </div>
           </div>
@@ -819,28 +828,40 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {/* Table */}
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-500 uppercase tracking-wider font-semibold border-b border-slate-200 text-[11px]">
+              <thead
+                className="uppercase tracking-wider font-semibold border-b text-[11px]"
+                style={{
+                  backgroundColor: 'var(--app-chip-bg)',
+                  borderColor: 'var(--app-card-border)',
+                  color: 'var(--app-text-muted)',
+                }}
+              >
                 <tr>
-                  <th className="p-3">Project Title</th>
+                  <th className="p-3">Project Title & Unique ID</th>
                   <th className="p-3">Price (PKR)</th>
                   <th className="p-3">Negotiable</th>
-                  <th className="p-3">Seller Details</th>
+                  <th className="p-3">Publisher</th>
                   <th className="p-3">Status</th>
+                  <th className="p-3">Featured Controls</th>
                   <th className="p-3 text-right">Moderation Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y" style={{ borderColor: 'var(--app-card-border)' }}>
                 {filteredProjects.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="p-8 text-center text-slate-400">
+                    <td colSpan={7} className="p-8 text-center" style={{ color: 'var(--app-text-muted)' }}>
                       No matching projects found.
                     </td>
                   </tr>
                 ) : (
                   filteredProjects.map((project) => (
-                    <tr key={project.id} className="hover:bg-slate-50/80 transition-colors">
+                    <tr
+                      key={project.id}
+                      className="admin-table-row transition-colors"
+                      style={{ borderBottom: '1px solid var(--app-card-border)' }}
+                    >
                       <td className="p-3">
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-start gap-3">
                           <img
                             src={
                               project.images?.[0] ||
@@ -848,53 +869,191 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               'https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=150&q=80'
                             }
                             alt={project.title}
-                            className="w-10 h-8 rounded object-cover border border-slate-200 shrink-0"
+                            className="w-11 h-9 rounded object-cover border shrink-0 mt-0.5"
+                            style={{ borderColor: 'var(--app-card-border)' }}
                           />
-                          <div className="max-w-xs">
+                          <div className="max-w-xs space-y-1">
                             <span
                               onClick={() => onSelectProject(project)}
-                              className="font-medium text-slate-900 hover:text-purple-600 cursor-pointer line-clamp-1"
+                              className="font-bold cursor-pointer line-clamp-1 transition-colors hover:underline hover:opacity-85 block text-xs sm:text-sm"
+                              style={{ color: 'var(--app-text-primary)' }}
+                              title={project.title}
                             >
                               {project.title}
                             </span>
-                            <span className="text-[10px] text-slate-400 font-mono line-clamp-1">
+
+                            {/* Prominent Unique Project ID badge with 1-click copy */}
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-mono text-[10px] font-semibold border select-all"
+                                style={{
+                                  backgroundColor: 'var(--app-chip-bg)',
+                                  borderColor: 'var(--app-card-border)',
+                                }}
+                                title={`Unique Project ID: ${project.id}`}
+                              >
+                                <span className="text-[9px] uppercase tracking-wider font-bold text-amber-500">ID:</span>
+                                <span className="font-mono text-slate-800 dark:text-slate-100">{project.id}</span>
+                              </span>
+
+                              <button
+                                type="button"
+                                id={`btn-copy-id-${project.id}`}
+                                onClick={(e) => handleCopyProjectId(project.id, e)}
+                                title="Copy unique project ID"
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-slate-500/20 text-slate-400 hover:text-slate-200 transition-colors text-[10px] cursor-pointer"
+                              >
+                                {copiedProjectId === project.id ? (
+                                  <span className="inline-flex items-center gap-0.5 text-emerald-400 font-bold">
+                                    <Check className="w-3 h-3 text-emerald-400" />
+                                    Copied!
+                                  </span>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3 h-3" />
+                                    <span className="text-[10px] opacity-75">Copy</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+
+                            <span
+                              className="text-[10px] font-mono line-clamp-1 opacity-70 block"
+                              style={{ color: 'var(--app-text-muted)' }}
+                            >
                               {project.components.slice(0, 3).join(', ')}
                             </span>
                           </div>
                         </div>
                       </td>
 
-                      <td className="p-3 font-semibold text-blue-700">
+                      <td className="p-3 font-bold text-sm text-blue-600 dark:text-blue-400">
                         Rs. {Number(project.price || 0).toLocaleString()}
                       </td>
 
                       <td className="p-3">
                         {project.isNegotiable ? (
-                          <span className="inline-flex items-center text-[10px] font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                          <span className="inline-flex items-center text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/15 px-2 py-0.5 rounded border border-emerald-500/30">
                             ✓ Yes
                           </span>
                         ) : (
-                          <span className="inline-flex items-center text-[10px] font-medium text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
+                          <span
+                            className="inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded border"
+                            style={{
+                              backgroundColor: 'var(--app-chip-bg)',
+                              borderColor: 'var(--app-card-border)',
+                              color: 'var(--app-text-secondary)',
+                            }}
+                          >
                             Fixed
                           </span>
                         )}
                       </td>
 
                       <td className="p-3">
-                        <div className="text-slate-800 font-medium">{project.sellerName}</div>
-                        <div className="text-[10px] text-slate-400">{project.sellerContact}</div>
+                        <div className="font-semibold" style={{ color: 'var(--app-text-primary)' }}>
+                          {project.sellerName}
+                        </div>
+                        <div className="text-[11px]" style={{ color: 'var(--app-text-muted)' }}>
+                          {project.sellerContact}
+                        </div>
                       </td>
 
                       <td className="p-3">
                         <span
-                          className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
+                          className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded border ${
                             project.status === 'sold'
-                              ? 'bg-slate-100 text-slate-600'
-                              : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              ? 'bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30'
+                              : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
                           }`}
                         >
                           {project.status}
                         </span>
+                      </td>
+
+                      {/* Featured Controls Column */}
+                      <td className="p-3">
+                        {(() => {
+                          const isFeatured = isProjectFeatured(project);
+                          const remainingDays = getFeaturedRemainingDays(project);
+                          const isBusy = processingFeatureId === project.id;
+
+                          if (isFeatured) {
+                            return (
+                              <div className="space-y-1.5 min-w-[210px]">
+                                <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-[11px] font-bold">
+                                  <Sparkles className="w-3 h-3 fill-amber-500 text-amber-500 shrink-0" />
+                                  <span>Featured ({remainingDays}d left)</span>
+                                </div>
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <button
+                                    id={`btn-remove-feature-${project.id}`}
+                                    onClick={() => handleRemoveFeature(project)}
+                                    disabled={isBusy}
+                                    title="Remove featured status immediately"
+                                    className="px-2 py-1 bg-red-500/15 hover:bg-red-500/25 text-red-700 dark:text-red-400 border border-red-500/30 rounded text-[10px] font-semibold transition-colors disabled:opacity-50 cursor-pointer flex items-center gap-1"
+                                  >
+                                    <X className="w-3 h-3" />
+                                    Remove Feature
+                                  </button>
+                                  <button
+                                    id={`btn-extend-7d-${project.id}`}
+                                    onClick={() => handleFeatureForDays(project, 7)}
+                                    disabled={isBusy}
+                                    title="Extend / reset for 7 Days"
+                                    className="px-1.5 py-1 rounded text-[10px] font-semibold transition-colors disabled:opacity-50 cursor-pointer border"
+                                    style={{
+                                      backgroundColor: 'var(--app-chip-bg)',
+                                      borderColor: 'var(--app-card-border)',
+                                      color: 'var(--app-text-primary)',
+                                    }}
+                                  >
+                                    +7d
+                                  </button>
+                                  <button
+                                    id={`btn-extend-30d-${project.id}`}
+                                    onClick={() => handleFeatureForDays(project, 30)}
+                                    disabled={isBusy}
+                                    title="Extend / reset for 1 Month"
+                                    className="px-1.5 py-1 rounded text-[10px] font-semibold transition-colors disabled:opacity-50 cursor-pointer border"
+                                    style={{
+                                      backgroundColor: 'var(--app-chip-bg)',
+                                      borderColor: 'var(--app-card-border)',
+                                      color: 'var(--app-text-primary)',
+                                    }}
+                                  >
+                                    +30d
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          }
+
+                          return (
+                            <div className="flex items-center gap-1.5 min-w-[210px]">
+                              <button
+                                id={`btn-feature-7d-${project.id}`}
+                                onClick={() => handleFeatureForDays(project, 7)}
+                                disabled={isBusy}
+                                title="Feature for 7 Days"
+                                className="px-2.5 py-1 bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-500/30 rounded text-[11px] font-semibold transition-colors disabled:opacity-50 cursor-pointer flex items-center gap-1 whitespace-nowrap"
+                              >
+                                <Sparkles className="w-3 h-3 text-amber-500" />
+                                Feature for 7 Days
+                              </button>
+                              <button
+                                id={`btn-feature-1m-${project.id}`}
+                                onClick={() => handleFeatureForDays(project, 30)}
+                                disabled={isBusy}
+                                title="Feature for 1 Month"
+                                className="px-2.5 py-1 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white rounded text-[11px] font-semibold shadow-2xs transition-colors disabled:opacity-50 cursor-pointer flex items-center gap-1 whitespace-nowrap"
+                              >
+                                <Clock className="w-3 h-3" />
+                                Feature for 1 Month
+                              </button>
+                            </div>
+                          );
+                        })()}
                       </td>
 
                       <td className="p-3 text-right">
@@ -902,7 +1061,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <button
                             onClick={() => onSelectProject(project)}
                             title="View on marketplace"
-                            className="p-1.5 text-slate-400 hover:text-blue-600 rounded hover:bg-slate-100"
+                            className="p-1.5 rounded transition-colors opacity-80 hover:opacity-100 hover:bg-slate-500/15 cursor-pointer"
+                            style={{ color: 'var(--app-text-primary)' }}
                           >
                             <ExternalLink className="w-3.5 h-3.5" />
                           </button>
@@ -912,7 +1072,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               id={`btn-admin-edit-${project.id}`}
                               onClick={() => onEditProject(project)}
                               title="Edit listing details"
-                              className="p-1.5 text-slate-500 hover:text-purple-600 rounded hover:bg-purple-50 transition-colors"
+                              className="p-1.5 rounded transition-colors opacity-80 hover:opacity-100 hover:bg-slate-500/15 cursor-pointer"
+                              style={{ color: 'var(--app-text-primary)' }}
                             >
                               <Edit className="w-3.5 h-3.5" />
                             </button>
@@ -921,7 +1082,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <button
                             onClick={() => onToggleStatus(project)}
                             title={project.status === 'sold' ? 'Reactivate' : 'Mark as Sold'}
-                            className="text-[11px] px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded font-medium transition-colors"
+                            className={`text-[11px] px-2.5 py-1 rounded font-semibold transition-colors cursor-pointer border ${
+                              project.status === 'sold'
+                                ? 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                                : 'bg-slate-500/15 hover:bg-slate-500/25 text-slate-700 dark:text-slate-200 border-slate-500/30'
+                            }`}
                           >
                             {project.status === 'sold' ? 'Activate' : 'Mark Sold'}
                           </button>
@@ -929,7 +1094,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <button
                             onClick={() => setAdminProjectToDelete(project)}
                             title="Delete listing"
-                            className="p-1.5 text-red-500 hover:text-red-700 rounded-lg hover:bg-red-50 transition-colors cursor-pointer"
+                            className="p-1.5 text-red-500 hover:text-red-400 hover:bg-red-500/15 rounded-lg transition-colors cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -942,15 +1107,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </table>
           </div>
         </div>
-      )}
-
-      {/* TAB 1.5: FEATURED LISTING REQUESTS & APPROVALS */}
-      {activeTab === 'featured' && (
-        <FeaturedRequestsTab
-          projects={projects}
-          currentUser={currentUser}
-          onSelectProject={onSelectProject}
-        />
       )}
 
       {/* TAB 2: HARDENED SECURITY & MASTER PASSWORD */}
@@ -1058,13 +1214,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </p>
               </div>
 
-              <button
-                type="button"
-                onClick={handleResetToSetupMode}
-                className="text-xs text-red-600 hover:text-red-800 border border-red-200 px-3 py-1.5 rounded-lg hover:bg-red-50 transition-colors font-medium"
-              >
-                Reset to First-Time Setup Mode
-              </button>
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-medium">
+                <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                <span>Enforced Protection</span>
+              </div>
             </div>
 
             {passwordChangeSuccess && (
@@ -1231,44 +1384,60 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </button>
             </div>
 
-            <div className="border border-slate-100 rounded-xl overflow-hidden max-h-64 overflow-y-auto">
+            <div
+              className="rounded-xl overflow-hidden max-h-64 overflow-y-auto border"
+              style={{ borderColor: 'var(--app-card-border)' }}
+            >
               <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-slate-500 uppercase tracking-wider font-mono text-[10px] border-b border-slate-100">
+                <thead
+                  className="uppercase tracking-wider font-mono text-[10px] border-b"
+                  style={{
+                    backgroundColor: 'var(--app-chip-bg)',
+                    borderColor: 'var(--app-card-border)',
+                    color: 'var(--app-text-muted)',
+                  }}
+                >
                   <tr>
                     <th className="p-2.5">Time</th>
                     <th className="p-2.5">Event Type</th>
                     <th className="p-2.5">Action / Security Event</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 font-mono text-[11px]">
+                <tbody className="divide-y font-mono text-[11px]" style={{ borderColor: 'var(--app-card-border)' }}>
                   {auditLogs.length === 0 ? (
                     <tr>
-                      <td colSpan={3} className="p-4 text-center text-slate-400">
+                      <td colSpan={3} className="p-4 text-center" style={{ color: 'var(--app-text-muted)' }}>
                         No security events recorded yet.
                       </td>
                     </tr>
                   ) : (
                     auditLogs.map((log) => (
-                      <tr key={log.id} className="hover:bg-slate-50">
-                        <td className="p-2.5 text-slate-400 whitespace-nowrap">
+                      <tr
+                        key={log.id}
+                        className="admin-table-row transition-colors"
+                        style={{ borderBottom: '1px solid var(--app-card-border)' }}
+                      >
+                        <td className="p-2.5 whitespace-nowrap" style={{ color: 'var(--app-text-muted)' }}>
                           {new Date(log.timestamp).toLocaleTimeString()}
                         </td>
                         <td className="p-2.5">
                           <span
                             className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
                               log.type === 'success'
-                                ? 'bg-emerald-50 text-emerald-700'
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
                                 : log.type === 'failure'
-                                ? 'bg-red-50 text-red-700'
+                                ? 'bg-red-500/15 text-red-700 dark:text-red-400 border border-red-500/30'
                                 : log.type === 'warning'
-                                ? 'bg-amber-50 text-amber-700'
-                                : 'bg-slate-100 text-slate-600'
+                                ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30'
+                                : 'bg-slate-500/15 text-slate-700 dark:text-slate-300 border border-slate-500/30'
                             }`}
                           >
                             {log.type}
                           </span>
                         </td>
-                        <td className="p-2.5 text-slate-800">{log.action}</td>
+                        <td className="p-2.5 font-medium" style={{ color: 'var(--app-text-primary)' }}>
+                          {log.action}
+                        </td>
                       </tr>
                     ))
                   )}

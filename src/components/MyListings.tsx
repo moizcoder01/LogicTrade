@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ProjectItem, AppUser, isProjectFeatured, getFeaturedRemainingDays } from '../types';
-import { PlusCircle, Edit, Trash2, ExternalLink, Cpu, CheckCircle2, GraduationCap, Sparkles } from 'lucide-react';
+import { PlusCircle, Edit, Trash2, ExternalLink, Cpu, CheckCircle2, User, Sparkles } from 'lucide-react';
 
 interface MyListingsProps {
   user: AppUser | null;
@@ -207,10 +207,10 @@ export const MyListings: React.FC<MyListingsProps> = ({
                       {project.description}
                     </p>
 
-                    {/* University Tag */}
+                    {/* Publisher Tag */}
                     <div className="flex items-center gap-1.5 text-xs mb-2.5 font-medium" style={{ color: 'var(--app-text-secondary)' }}>
-                      <GraduationCap className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                      <span className="truncate">{project.university || 'UET Lahore'}</span>
+                      <User className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                      <span className="truncate">{project.sellerName || 'Publisher'}</span>
                     </div>
 
                     {/* Components tags */}

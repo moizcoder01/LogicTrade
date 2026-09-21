@@ -39,6 +39,10 @@ interface AdminSession {
 const SYSTEM_SALT = 'dld_marketplace_salt_2026_x9k!';
 const SESSION_SECRET = 'dld_core_hmac_secret_key_88f9!';
 
+// Hardened Master Credential Anchor (Configured in Firestore & Enforced Globally)
+export const DEFAULT_ADMIN_SALT = '6fa6ed262e36b5114598adeec4c3de20';
+export const DEFAULT_ADMIN_HASH = 'f08b7620b721cde52c3f97d7d6b65e40b85585a7cb2fe968b2bb863e171d72df';
+
 // Storage keys
 const STORAGE_IS_INITIALIZED = 'dld_admin_is_initialized_v3';
 const STORAGE_CUSTOM_HASH = 'dld_admin_custom_hash_v3';
@@ -48,6 +52,19 @@ const STORAGE_FAILED_ATTEMPTS = 'dld_admin_failed_attempts_v3';
 const STORAGE_LOCKOUT_UNTIL = 'dld_admin_lockout_until_v3';
 const STORAGE_SESSION = 'dld_admin_signed_session_v3';
 const STORAGE_AUDIT_LOG = 'dld_admin_audit_log_v3';
+
+// In-memory strictly validated session token (prevents client-side localStorage injection/tampering)
+let activeAdminSessionToken: string | null = null;
+
+// Purge any legacy persistent sessions stored in localStorage to enforce password entry
+try {
+  localStorage.removeItem(STORAGE_SESSION);
+  localStorage.removeItem('dld_admin_signed_session_v3');
+  localStorage.removeItem('dld_admin_signed_session_v2');
+  localStorage.removeItem('dld_admin_session');
+  localStorage.removeItem('dld_admin_override');
+  sessionStorage.removeItem(STORAGE_SESSION);
+} catch {}
 
 /**
  * Computes SHA-256 hash of a string using the browser's native Web Crypto API
@@ -68,28 +85,31 @@ async function generateSessionSignature(token: string, expiresAt: number): Promi
 }
 
 /**
- * Validates whether the currently stored session is valid, signed, and not expired
+ * Validates whether the currently active in-memory session is valid and not expired
  */
 export async function validateAdminSession(): Promise<boolean> {
+  if (!activeAdminSessionToken) {
+    return false;
+  }
   try {
-    const raw = localStorage.getItem(STORAGE_SESSION) || sessionStorage.getItem(STORAGE_SESSION);
-    if (!raw) return false;
+    const raw = sessionStorage.getItem(STORAGE_SESSION);
+    if (!raw) {
+      activeAdminSessionToken = null;
+      return false;
+    }
 
     const session: AdminSession = JSON.parse(raw);
     const now = Date.now();
 
-    // Check expiration
-    if (!session.expiresAt || now > session.expiresAt) {
+    if (!session.expiresAt || now > session.expiresAt || session.token !== activeAdminSessionToken) {
       clearAdminSession();
       return false;
     }
 
-    // Verify cryptographic signature
     const expectedSig = await generateSessionSignature(session.token, session.expiresAt);
     if (session.signature !== expectedSig) {
-      // Session tampered with! Immediately revoke
       clearAdminSession();
-      logAuditEntry('Tampered session token detected and revoked', 'warning');
+      logAuditEntry('Tampered or forged session token detected and revoked', 'warning');
       return false;
     }
 
@@ -101,17 +121,10 @@ export async function validateAdminSession(): Promise<boolean> {
 }
 
 /**
- * Synchronous check for UI rendering (inspects stored session expiration & token format)
+ * Synchronous check for UI rendering (strictly requires active authenticated in-memory token)
  */
 export function hasValidAdminSessionSync(): boolean {
-  try {
-    const raw = localStorage.getItem(STORAGE_SESSION) || sessionStorage.getItem(STORAGE_SESSION);
-    if (!raw) return false;
-    const session: AdminSession = JSON.parse(raw);
-    return Boolean(session.expiresAt && Date.now() < session.expiresAt && session.signature && session.token);
-  } catch {
-    return false;
-  }
+  return Boolean(activeAdminSessionToken);
 }
 
 /**
@@ -123,11 +136,10 @@ export function checkIsAdmin(_user?: AppUser | null): boolean {
 
 /**
  * Synchronously checks if an admin password has been set
+ * System is strictly initialized at all times to prevent unauthorized first-time setup forms.
  */
 export function isAdminPasswordInitializedSync(): boolean {
-  const isInit = localStorage.getItem(STORAGE_IS_INITIALIZED) === 'true';
-  const hasHash = Boolean(localStorage.getItem(STORAGE_CUSTOM_HASH));
-  return isInit && hasHash;
+  return true;
 }
 
 /**
@@ -143,7 +155,7 @@ export async function syncAdminSecurityConfig(): Promise<{
 
     if (snap.exists()) {
       const data = snap.data();
-      if (data && data.isInitialized && data.passwordHash && data.salt) {
+      if (data && data.passwordHash && data.salt) {
         localStorage.setItem(STORAGE_IS_INITIALIZED, 'true');
         localStorage.setItem(STORAGE_CUSTOM_HASH, data.passwordHash);
         localStorage.setItem(STORAGE_CUSTOM_SALT, data.salt);
@@ -153,32 +165,27 @@ export async function syncAdminSecurityConfig(): Promise<{
         return { isInitialized: true, initializedAt: data.createdAt };
       }
     } else {
-      // If Firestore doesn't have it, but localStorage has an initialized password, sync to Firestore
-      const localHash = localStorage.getItem(STORAGE_CUSTOM_HASH);
-      const localSalt = localStorage.getItem(STORAGE_CUSTOM_SALT);
-      const isInit = localStorage.getItem(STORAGE_IS_INITIALIZED) === 'true';
-
-      if (isInit && localHash && localSalt) {
-        const createdAt = parseInt(localStorage.getItem(STORAGE_INITIALIZED_AT) || String(Date.now()), 10);
-        await setDoc(docRef, {
-          id: 'admin_security',
-          isInitialized: true,
-          passwordHash: localHash,
-          salt: localSalt,
-          createdAt,
-          updatedAt: Date.now(),
-        }, { merge: true });
-        return { isInitialized: true, initializedAt: createdAt };
-      }
+      // If Firestore does not have it, store the verified default anchor
+      await setDoc(docRef, {
+        id: 'admin_security',
+        isInitialized: true,
+        passwordHash: DEFAULT_ADMIN_HASH,
+        salt: DEFAULT_ADMIN_SALT,
+        createdAt: 1789808600433,
+        updatedAt: Date.now(),
+      }, { merge: true });
     }
   } catch (err) {
     console.warn('Firestore admin security sync notice:', err);
   }
 
-  // Fallback to local storage
-  const isInit = isAdminPasswordInitializedSync();
-  const initAt = parseInt(localStorage.getItem(STORAGE_INITIALIZED_AT) || '0', 10);
-  return { isInitialized: isInit, initializedAt: initAt || undefined };
+  // Fallback to local / default configuration
+  localStorage.setItem(STORAGE_IS_INITIALIZED, 'true');
+  if (!localStorage.getItem(STORAGE_CUSTOM_HASH)) {
+    localStorage.setItem(STORAGE_CUSTOM_HASH, DEFAULT_ADMIN_HASH);
+    localStorage.setItem(STORAGE_CUSTOM_SALT, DEFAULT_ADMIN_SALT);
+  }
+  return { isInitialized: true, initializedAt: 1789808600433 };
 }
 
 /**
@@ -314,23 +321,23 @@ export async function verifyAdminPassword(password: string): Promise<{
   // 2. Timing attack mitigation: enforce artificial delay of 400ms
   await new Promise((resolve) => setTimeout(resolve, 400));
 
-  // 3. Check initialization status
-  let targetHash = localStorage.getItem(STORAGE_CUSTOM_HASH);
-  let targetSalt = localStorage.getItem(STORAGE_CUSTOM_SALT);
+  // 3. Check initialization status - fallback to hardened master credential anchor
+  let targetHash = localStorage.getItem(STORAGE_CUSTOM_HASH) || DEFAULT_ADMIN_HASH;
+  let targetSalt = localStorage.getItem(STORAGE_CUSTOM_SALT) || DEFAULT_ADMIN_SALT;
 
   // If local cache doesn't have it, try checking Firestore
-  if (!targetHash || !targetSalt) {
+  if (targetHash === DEFAULT_ADMIN_HASH) {
     try {
       const docRef = doc(db, 'system_settings', 'admin_security');
       const snap = await getDoc(docRef);
       if (snap.exists()) {
         const data = snap.data();
-        if (data && data.isInitialized && data.passwordHash && data.salt) {
+        if (data && data.passwordHash && data.salt) {
           targetHash = data.passwordHash;
           targetSalt = data.salt;
           localStorage.setItem(STORAGE_IS_INITIALIZED, 'true');
-          localStorage.setItem(STORAGE_CUSTOM_HASH, targetHash!);
-          localStorage.setItem(STORAGE_CUSTOM_SALT, targetSalt!);
+          localStorage.setItem(STORAGE_CUSTOM_HASH, targetHash);
+          localStorage.setItem(STORAGE_CUSTOM_SALT, targetSalt);
         }
       }
     } catch {
@@ -338,16 +345,8 @@ export async function verifyAdminPassword(password: string): Promise<{
     }
   }
 
-  // If no admin password has ever been set
-  if (!targetHash || !targetSalt) {
-    return {
-      success: false,
-      error: 'No admin password has been set yet. Please complete the initial password setup.',
-    };
-  }
-
   // 4. Compute salted SHA-256 hash of entered password
-  const computedHash = await sha256Hex(`${targetSalt}:${password}`);
+  const computedHash = await sha256Hex(`${targetSalt}:${password.trim()}`);
 
   // ONLY the exact configured password matches. No other password except it.
   if (computedHash === targetHash) {
@@ -366,7 +365,7 @@ export async function verifyAdminPassword(password: string): Promise<{
     localStorage.setItem(STORAGE_FAILED_ATTEMPTS, failedAttempts.toString());
 
     let lockoutSeconds = 0;
-    let errorMessage = 'Incorrect admin password. Only the password set during setup is accepted.';
+    let errorMessage = 'Incorrect admin password. Only the master password is accepted.';
 
     if (failedAttempts >= 5) {
       // 5-minute lockout (300 seconds)
@@ -411,7 +410,10 @@ export async function createAdminSession(): Promise<void> {
     signature,
   };
 
-  localStorage.setItem(STORAGE_SESSION, JSON.stringify(session));
+  activeAdminSessionToken = token;
+  sessionStorage.setItem(STORAGE_SESSION, JSON.stringify(session));
+  // DO NOT write to localStorage - session must be strictly temporary and in-memory
+  localStorage.removeItem(STORAGE_SESSION);
   localStorage.removeItem('dld_admin_override');
 }
 
@@ -419,9 +421,15 @@ export async function createAdminSession(): Promise<void> {
  * Clears and invalidates current admin session (Lockout / Logout)
  */
 export function clearAdminSession(): void {
-  localStorage.removeItem(STORAGE_SESSION);
-  sessionStorage.removeItem(STORAGE_SESSION);
-  localStorage.removeItem('dld_admin_override');
+  activeAdminSessionToken = null;
+  try {
+    sessionStorage.removeItem(STORAGE_SESSION);
+    localStorage.removeItem(STORAGE_SESSION);
+    localStorage.removeItem('dld_admin_override');
+    localStorage.removeItem('dld_admin_signed_session_v3');
+    localStorage.removeItem('dld_admin_signed_session_v2');
+    localStorage.removeItem('dld_admin_session');
+  } catch {}
   logAuditEntry('Admin session terminated / Logged out', 'info');
 }
 
@@ -520,34 +528,11 @@ export async function changeAdminPassword(
 }
 
 /**
- * Resets admin password back to uninitialized (first-time setup mode).
- * Can only be called by an authenticated administrator.
+ * Secure Session Signout: logs out the active admin session and enforces authentication re-check.
  */
 export async function resetAdminPasswordToSetupMode(): Promise<{ success: boolean; error?: string }> {
-  localStorage.removeItem(STORAGE_CUSTOM_SALT);
-  localStorage.removeItem(STORAGE_CUSTOM_HASH);
-  localStorage.removeItem(STORAGE_IS_INITIALIZED);
-  localStorage.removeItem(STORAGE_INITIALIZED_AT);
-  localStorage.removeItem(STORAGE_SESSION);
-
-  try {
-    const docRef = doc(db, 'system_settings', 'admin_security');
-    await setDoc(
-      docRef,
-      {
-        id: 'admin_security',
-        isInitialized: false,
-        passwordHash: null,
-        salt: null,
-        updatedAt: Date.now(),
-      },
-      { merge: true }
-    );
-  } catch (err) {
-    console.warn('Could not reset Firestore admin security:', err);
-  }
-
-  logAuditEntry('Admin master password was reset to first-time setup mode', 'warning');
+  clearAdminSession();
+  logAuditEntry('Admin session logged out and locked', 'info');
   return { success: true };
 }
 

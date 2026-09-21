@@ -18,25 +18,8 @@ import {
   Sparkles,
   MessageSquare,
   Mail,
-  GraduationCap,
+  User,
 } from 'lucide-react';
-
-export const PAKISTANI_UNIVERSITIES = [
-  'UET Lahore',
-  'FAST NUCES',
-  'NUST',
-  'COMSATS',
-  'LUMS',
-  'PU (Punjab University)',
-  'GIKI',
-  'NED University',
-  'ITU Lahore',
-  'Bahria University',
-  'Air University',
-  'Mehran UET (MUET)',
-  'PIEAS',
-  'Other University',
-];
 
 interface PostProjectModalProps {
   user: AppUser | null;
@@ -138,7 +121,7 @@ export const PostProjectModal: React.FC<PostProjectModalProps> = ({
   const [components, setComponents] = useState<string[]>([]);
   const [whatsappNumber, setWhatsappNumber] = useState('');
   const [sellerEmail, setSellerEmail] = useState('');
-  const [university, setUniversity] = useState('UET Lahore');
+  const [sellerName, setSellerName] = useState(user?.name || '');
   
   // Images
   const [images, setImages] = useState<string[]>([]);
@@ -166,7 +149,7 @@ export const PostProjectModal: React.FC<PostProjectModalProps> = ({
       setComponents(initialProject.components || []);
       setWhatsappNumber(initialProject.whatsappNumber || (initialProject.sellerContact && !initialProject.sellerContact.includes('@') ? initialProject.sellerContact : ''));
       setSellerEmail(initialProject.sellerEmail || '');
-      setUniversity(initialProject.university || 'UET Lahore');
+      setSellerName(initialProject.sellerName || user?.name || '');
       setImages(initialProject.images || []);
       setImagePreviews(initialProject.images || []);
       setNewImageFiles([]);
@@ -179,7 +162,7 @@ export const PostProjectModal: React.FC<PostProjectModalProps> = ({
       setComponents([]);
       setWhatsappNumber('');
       setSellerEmail('');
-      setUniversity('UET Lahore');
+      setSellerName(user?.name || '');
       setImages([]);
       setImagePreviews([]);
       setNewImageFiles([]);
@@ -283,6 +266,11 @@ export const PostProjectModal: React.FC<PostProjectModalProps> = ({
       return;
     }
 
+    if (!sellerName.trim()) {
+      setErrorMsg('Publisher (seller) name is mandatory. Please enter your name.');
+      return;
+    }
+
     if (!whatsappNumber.trim()) {
       setErrorMsg('WhatsApp Number is mandatory. Please provide a valid WhatsApp number so buyers can reach you.');
       return;
@@ -305,7 +293,7 @@ export const PostProjectModal: React.FC<PostProjectModalProps> = ({
 
       const currentUser = auth.currentUser;
       const effectiveSellerId = initialProject?.sellerId || currentUser?.uid || user?.uid || '';
-      const effectiveSellerName = initialProject?.sellerName || currentUser?.displayName || user?.name || 'Anonymous Student';
+      const effectiveSellerName = sellerName.trim() || initialProject?.sellerName || currentUser?.displayName || user?.name || 'Publisher';
       const effectiveSellerPhoto = initialProject?.sellerPhotoURL || currentUser?.photoURL || user?.photoURL || '';
       const effectiveSellerEmail = (sellerEmail && sellerEmail.trim()) ? sellerEmail.trim() : '';
       const effectiveWhatsapp = (whatsappNumber && whatsappNumber.trim()) || '';
@@ -319,7 +307,6 @@ export const PostProjectModal: React.FC<PostProjectModalProps> = ({
         sellerWhatsapp: effectiveWhatsapp,
         whatsappNumber: effectiveWhatsapp,
         sellerContact: effectiveWhatsapp,
-        university: university.trim() || 'UET Lahore',
         title: title.trim(),
         description: description.trim(),
         price: Number(price) || 0,
@@ -419,39 +406,28 @@ export const PostProjectModal: React.FC<PostProjectModalProps> = ({
               />
             </div>
 
-            {/* University Name Dropdown (Mandatory) */}
+            {/* Publisher (Seller) Name (Mandatory) */}
             <div>
               <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center justify-between">
                 <span className="flex items-center gap-1.5">
-                  <GraduationCap className="w-4 h-4 text-blue-600" />
-                  University Name (Mandatory) *
+                  <User className="w-4 h-4 text-blue-600" />
+                  Publisher (Seller) Name *
                 </span>
                 <span className="text-[11px] font-normal text-slate-500">
-                  Public seller identity
+                  Public publisher identity
                 </span>
               </label>
-              <div className="relative">
-                <select
-                  id="select-university-name"
-                  required
-                  value={university}
-                  onChange={(e) => setUniversity(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 appearance-none font-medium cursor-pointer"
-                >
-                  {PAKISTANI_UNIVERSITIES.map((uni) => (
-                    <option key={uni} value={uni}>
-                      {uni}
-                    </option>
-                  ))}
-                </select>
-                <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3.5 text-slate-500">
-                  <svg className="w-4 h-4 fill-current" viewBox="0 0 20 20">
-                    <path d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" />
-                  </svg>
-                </div>
-              </div>
+              <input
+                id="input-seller-name"
+                type="text"
+                required
+                value={sellerName}
+                onChange={(e) => setSellerName(e.target.value)}
+                placeholder="e.g. Ali Ahmed, Sarah Khan"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 font-medium"
+              />
               <p className="text-[11px] text-slate-500 mt-1">
-                For student privacy, your public seller identity will appear exclusively as "Student at {university}". Personal Google names and emails are never shared publicly.
+                Your publisher name will be displayed publicly with your contact info so buyers can address you directly.
               </p>
             </div>
 
@@ -524,12 +500,12 @@ export const PostProjectModal: React.FC<PostProjectModalProps> = ({
                         type="email"
                         value={sellerEmail}
                         onChange={(e) => setSellerEmail(e.target.value)}
-                        placeholder="e.g. student@university.edu (optional)"
+                        placeholder="e.g. seller@email.com (optional)"
                         className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600"
                       />
                     </div>
                     <p className="text-[11px] text-slate-500 mt-1">
-                      Optional: Alternative email for university inquiries.
+                      Optional: Alternative email for buyer inquiries.
                     </p>
                   </div>
                 </div>

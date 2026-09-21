@@ -174,3 +174,49 @@ body {
   background-color: var(--app-chip-bg);
   color: var(--app-chip-text);
 }
+
+/* =========================================================================
+   Universal Contrast Helpers (Works across Light & Dark OLED Themes)
+   ========================================================================= */
+
+.copy-helper-btn {
+  background-color: rgba(100, 116, 139, 0.12);
+  color: var(--app-text-primary) !important;
+  border: 1px solid var(--app-card-border);
+  transition: all 0.18s ease-in-out;
+}
+
+.copy-helper-btn:hover {
+  background-color: rgba(100, 116, 139, 0.22);
+  color: var(--app-text-primary) !important;
+  border-color: var(--app-accent, #f59e0b);
+}
+
+.copy-helper-btn:active {
+  transform: scale(0.98);
+}
+
+/* =========================================================================
+   Table Row & Hover Contrast Adaptation
+   Ensures text remains 100% visible with and without hovering across themes
+   ========================================================================= */
+
+.admin-table-row {
+  transition: background-color 0.15s ease-in-out;
+}
+
+.admin-table-row:hover {
+  background-color: rgba(148, 163, 184, 0.12) !important;
+}
+
+[data-theme="pcb"] .hover\:bg-slate-50:hover,
+[data-theme="midnight"] .hover\:bg-slate-50:hover,
+[data-theme="pcb"] .hover\:bg-slate-50\/80:hover,
+[data-theme="midnight"] .hover\:bg-slate-50\/80:hover,
+[data-theme="pcb"] .hover\:bg-slate-100:hover,
+[data-theme="midnight"] .hover\:bg-slate-100:hover,
+[data-theme="pcb"] .hover\:bg-slate-200:hover,
+[data-theme="midnight"] .hover\:bg-slate-200:hover {
+  background-color: rgba(148, 163, 184, 0.14) !important;
+}
+

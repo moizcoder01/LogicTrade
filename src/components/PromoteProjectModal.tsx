@@ -1,22 +1,15 @@
-import React, { useState, useRef } from 'react';
-import { ProjectItem, AppUser, PaymentMethod } from '../types';
-import { db } from '../firebase';
-import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
-import { processAndUploadImage } from '../utils/imageUpload';
+import React, { useState } from 'react';
+import { ProjectItem, AppUser } from '../types';
 import {
   X,
   Sparkles,
-  CheckCircle2,
+  Mail,
   Copy,
   Check,
-  Upload,
-  CreditCard,
-  Calendar,
-  AlertCircle,
-  Loader2,
+  ExternalLink,
   ShieldCheck,
-  Smartphone,
-  Building2,
+  Clock,
+  Flame,
 } from 'lucide-react';
 
 interface PromoteProjectModalProps {
@@ -24,598 +17,325 @@ interface PromoteProjectModalProps {
   project: ProjectItem | null;
   user: AppUser | null;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess?: () => void;
 }
 
 export const PromoteProjectModal: React.FC<PromoteProjectModalProps> = ({
   isOpen,
   project,
-  user,
   onClose,
-  onSuccess,
 }) => {
   if (!isOpen || !project) return null;
 
-  const [durationDays, setDurationDays] = useState<7 | 30>(7);
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('JazzCash');
-  const [trxId, setTrxId] = useState('');
-  const [receiptFile, setReceiptFile] = useState<File | null>(null);
-  const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
-  const [uploadProgress, setUploadProgress] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [submittedSuccessfully, setSubmittedSuccessfully] = useState(false);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [selectedDuration, setSelectedDuration] = useState<7 | 30>(7);
+  const [copiedEmail, setCopiedEmail] = useState(false);
+  const [copiedTemplate, setCopiedTemplate] = useState(false);
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const durationText = selectedDuration === 7 ? '7 Days' : '1 Month';
+  const pricePkr = selectedDuration === 7 ? 100 : 200;
 
-  const pricePkr = durationDays === 7 ? 150 : 300;
+  const adminEmail = 'hmagency@protonmail.com';
+  const emailSubject = `Request to Feature Project - ${project.title}`;
+  const emailBody = `Hello Admin, I would like to feature my project (ID: ${project.id}, Title: ${project.title}) for ${durationText}. Please share the payment details.`;
 
-  const paymentAccounts = {
-    JazzCash: {
-      title: 'Muhammad Moiz Khan (LogicTrade)',
-      number: '0300-1234567',
-      copyValue: '03001234567',
-      instruction: 'Send via JazzCash mobile app or retail shop',
-      badge: 'Instant Transfer',
-    },
-    EasyPaisa: {
-      title: 'Muhammad Moiz Khan (LogicTrade)',
-      number: '0312-7654321',
-      copyValue: '03127654321',
-      instruction: 'Send via EasyPaisa app to mobile account',
-      badge: 'Instant Transfer',
-    },
-    'Bank Transfer': {
-      title: 'LogicTrade Campus Network',
-      bank: 'Meezan Bank Limited',
-      number: '0101-0105432198',
-      iban: 'PK00MEZN0001010105432198',
-      copyValue: 'PK00MEZN0001010105432198',
-      instruction: 'Interbank Raast / IBFT bank transfer',
-      badge: '0% Raast Fee',
-    },
+  const mailtoLink = `mailto:${adminEmail}?subject=${encodeURIComponent(
+    emailSubject
+  )}&body=${encodeURIComponent(emailBody)}`;
+
+  const handleCopyEmail = () => {
+    navigator.clipboard.writeText(adminEmail);
+    setCopiedEmail(true);
+    setTimeout(() => setCopiedEmail(false), 2000);
   };
 
-  const handleCopy = (text: string, key: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedKey(key);
-    setTimeout(() => setCopiedKey(null), 2500);
-  };
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (!file.type.startsWith('image/')) {
-      setErrorMessage('Please select a valid image file (JPEG, PNG, WEBP).');
-      return;
-    }
-
-    if (file.size > 15 * 1024 * 1024) {
-      setErrorMessage('Receipt image must be smaller than 15MB.');
-      return;
-    }
-
-    setReceiptFile(file);
-    setErrorMessage(null);
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      setReceiptPreview(reader.result as string);
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!user) {
-      setErrorMessage('Please sign in to submit a promotion request.');
-      return;
-    }
-
-    if (!trxId.trim()) {
-      setErrorMessage('Please enter the Transaction / TRX ID from your payment receipt.');
-      return;
-    }
-
-    if (!receiptFile && !receiptPreview) {
-      setErrorMessage('Please upload a screenshot or photo of your payment receipt.');
-      return;
-    }
-
-    setIsSubmitting(true);
-    setErrorMessage(null);
-
-    try {
-      let receiptUrl = receiptPreview || '';
-      if (receiptFile) {
-        setUploadProgress('Uploading receipt proof via ImgBB...');
-        receiptUrl = await processAndUploadImage(
-          receiptFile,
-          user.uid,
-          (status) => setUploadProgress(status)
-        );
-      }
-
-      setUploadProgress('Saving promotion request to Firestore...');
-      await addDoc(collection(db, 'featuredRequests'), {
-        projectId: project.id,
-        projectTitle: project.title,
-        sellerId: user.uid,
-        sellerName: user.name || 'Seller',
-        sellerEmail: user.email || '',
-        sellerContact: project.whatsappNumber || project.sellerContact || '',
-        durationDays,
-        amountPkr: pricePkr,
-        paymentMethod,
-        receiptUrl,
-        trxId: trxId.trim(),
-        status: 'pending',
-        createdAt: serverTimestamp(),
-      });
-
-      setSubmittedSuccessfully(true);
-      onSuccess();
-    } catch (err: any) {
-      console.error('Error submitting promotion request:', err);
-      setErrorMessage(
-        err.message || 'Failed to submit promotion request. Please check your connection and retry.'
-      );
-    } finally {
-      setIsSubmitting(false);
-      setUploadProgress(null);
-    }
+  const handleCopyTemplate = () => {
+    navigator.clipboard.writeText(
+      `To: ${adminEmail}\nSubject: ${emailSubject}\n\n${emailBody}`
+    );
+    setCopiedTemplate(true);
+    setTimeout(() => setCopiedTemplate(false), 2000);
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6 animate-in fade-in duration-200">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+      style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)', backdropFilter: 'blur(4px)' }}
+    >
       <div
-        className="rounded-2xl max-w-xl w-full max-h-[92vh] flex flex-col shadow-2xl border overflow-hidden"
+        id="promote-project-modal"
+        className="w-full max-w-lg rounded-2xl border shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 relative my-auto flex flex-col"
         style={{
-          backgroundColor: 'var(--app-card-bg)',
-          borderColor: 'var(--app-card-border)',
-          color: 'var(--app-text-primary)',
+          backgroundColor: 'var(--app-card-bg, #ffffff)',
+          borderColor: 'var(--app-card-border, #e2e8f0)',
+          color: 'var(--app-text-primary, #0f172a)',
         }}
       >
-        {/* Header */}
-        <div
-          className="px-6 py-4 border-b flex items-center justify-between shrink-0"
-          style={{ borderColor: 'var(--app-card-border)' }}
-        >
+        {/* Modal Header */}
+        <div className="p-5 border-b flex items-center justify-between" style={{ borderColor: 'var(--app-card-border, #e2e8f0)' }}>
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-500 flex items-center justify-center border border-amber-500/20">
-              <Sparkles className="w-4 h-4" />
+            <div className="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-600 flex items-center justify-center border border-amber-500/20">
+              <Sparkles className="w-5 h-5 fill-amber-500/20" />
             </div>
             <div>
-              <h2 className="text-base sm:text-lg font-bold" style={{ color: 'var(--app-text-primary)' }}>
-                Feature / Promote Listing
-              </h2>
-              <p className="text-xs truncate max-w-[260px] sm:max-w-md" style={{ color: 'var(--app-text-muted)' }}>
-                {project.title}
+              <h3 className="text-lg font-bold" style={{ color: 'var(--app-text-primary)' }}>
+                Promote / Feature Listing
+              </h3>
+              <p className="text-xs" style={{ color: 'var(--app-text-muted)' }}>
+                Get top placement & badges on the marketplace carousel
               </p>
             </div>
           </div>
           <button
-            id="btn-close-promote-modal"
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1.5 rounded-lg hover:bg-slate-500/10 transition-colors cursor-pointer"
+            aria-label="Close"
+            className="p-1.5 rounded-lg opacity-70 hover:opacity-100 hover:bg-slate-500/15 transition-all cursor-pointer"
+            style={{ color: 'var(--app-text-primary)' }}
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Modal Body */}
-        <div className="p-6 overflow-y-auto space-y-6">
-          {submittedSuccessfully ? (
-            <div className="py-8 text-center space-y-4">
-              <div className="w-16 h-16 rounded-full bg-emerald-500/10 text-emerald-500 flex items-center justify-center mx-auto border border-emerald-500/30 shadow-inner">
-                <CheckCircle2 className="w-8 h-8" />
-              </div>
-              <div className="space-y-1">
-                <h3 className="text-xl font-bold" style={{ color: 'var(--app-text-primary)' }}>
-                  Proof Submitted for Review!
-                </h3>
-                <p className="text-sm max-w-md mx-auto leading-relaxed" style={{ color: 'var(--app-text-muted)' }}>
-                  Your manual payment receipt for <span className="font-semibold text-amber-500">{durationDays} Days Featured Badge</span> has been submitted to the admin team.
-                </p>
-              </div>
-
-              <div
-                className="p-4 rounded-xl border text-left text-xs space-y-2 max-w-md mx-auto"
-                style={{
-                  backgroundColor: 'var(--app-chip-bg)',
-                  borderColor: 'var(--app-card-border)',
-                }}
-              >
-                <div className="flex justify-between">
-                  <span style={{ color: 'var(--app-text-muted)' }}>Listing:</span>
-                  <span className="font-medium truncate max-w-[220px]" style={{ color: 'var(--app-text-primary)' }}>{project.title}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span style={{ color: 'var(--app-text-muted)' }}>Amount Paid:</span>
-                  <span className="font-bold text-emerald-600">Rs. {pricePkr} PKR</span>
-                </div>
-                <div className="flex justify-between">
-                  <span style={{ color: 'var(--app-text-muted)' }}>TRX ID:</span>
-                  <span className="font-mono font-medium" style={{ color: 'var(--app-text-primary)' }}>{trxId}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span style={{ color: 'var(--app-text-muted)' }}>Status:</span>
-                  <span className="bg-amber-500/10 text-amber-600 px-2 py-0.5 rounded font-semibold">Under Review</span>
-                </div>
-              </div>
-
-              <p className="text-xs" style={{ color: 'var(--app-text-muted)' }}>
-                Upon manual verification of your transaction, your listing will be moved to the top of the Explore grid with the glowing ⭐ FEATURED badge activated automatically!
-              </p>
-
-              <div className="pt-2">
-                <button
-                  type="button"
-                  id="btn-done-promote"
-                  onClick={onClose}
-                  className="px-6 py-2.5 rounded-xl font-semibold text-sm bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition-all cursor-pointer"
-                >
-                  Done
-                </button>
+        <div className="p-5 sm:p-6 space-y-5 overflow-y-auto max-h-[75vh]">
+          {/* Project Summary */}
+          <div
+            className="flex items-center gap-3 p-3 rounded-xl border"
+            style={{
+              backgroundColor: 'var(--app-chip-bg, #f8fafc)',
+              borderColor: 'var(--app-card-border, #e2e8f0)',
+            }}
+          >
+            <img
+              src={
+                project.images?.[0] ||
+                project.imageURLs?.[0] ||
+                'https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=150&q=80'
+              }
+              alt={project.title}
+              className="w-14 h-12 rounded-lg object-cover border shrink-0"
+              style={{ borderColor: 'var(--app-card-border)' }}
+            />
+            <div className="min-w-0 flex-1">
+              <h4 className="font-semibold text-sm truncate" style={{ color: 'var(--app-text-primary)' }}>
+                {project.title}
+              </h4>
+              <div className="flex items-center gap-2 text-xs mt-0.5" style={{ color: 'var(--app-text-muted)' }}>
+                <span className="font-semibold text-blue-600">
+                  Rs. {Number(project.price || 0).toLocaleString()} PKR
+                </span>
+                <span>•</span>
+                <span className="truncate">Publisher: {project.sellerName}</span>
               </div>
             </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="space-y-6">
-              {/* Highlight Perks Banner */}
+          </div>
+
+          {/* Feature Plans Selection */}
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider mb-2.5" style={{ color: 'var(--app-text-secondary)' }}>
+              Choose Feature Plan
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* Option A: 7 Days Top Feature */}
               <div
-                className="p-3.5 rounded-xl border flex items-start gap-3"
+                id="plan-option-7-days"
+                onClick={() => setSelectedDuration(7)}
+                className={`relative p-4 rounded-xl border-2 cursor-pointer transition-all ${
+                  selectedDuration === 7
+                    ? 'border-amber-500 bg-amber-500/5 shadow-sm'
+                    : 'border-slate-200 hover:border-slate-300'
+                }`}
                 style={{
-                  backgroundColor: 'rgba(245, 158, 11, 0.08)',
-                  borderColor: 'rgba(245, 158, 11, 0.25)',
+                  backgroundColor: selectedDuration === 7 ? 'rgba(245, 158, 11, 0.05)' : 'var(--app-card-bg)',
+                  borderColor: selectedDuration === 7 ? '#f59e0b' : 'var(--app-card-border)',
                 }}
               >
-                <Sparkles className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
-                <div className="text-xs leading-relaxed">
-                  <span className="font-bold text-amber-600 dark:text-amber-400 block mb-0.5">
-                    Why Top Feature Your Project?
-                  </span>
-                  <span style={{ color: 'var(--app-text-secondary)' }}>
-                    Top featured listings are pinned to the very top positions of the main Explore feed grid, highlighted with a glowing ⭐ FEATURED badge and amber border, and receive maximum buyer WhatsApp inquiries.
-                  </span>
-                </div>
-              </div>
-
-              {/* 1. Duration Choice */}
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider mb-2" style={{ color: 'var(--app-text-muted)' }}>
-                  1. Select Promotion Duration
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {/* Option A: 7 Days */}
-                  <div
-                    onClick={() => setDurationDays(7)}
-                    className={`p-4 rounded-xl border-2 cursor-pointer transition-all flex flex-col justify-between ${
-                      durationDays === 7
-                        ? 'border-amber-500 ring-2 ring-amber-500/20 shadow-md'
-                        : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 opacity-90'
-                    }`}
-                    style={{ backgroundColor: 'var(--app-card-bg)' }}
-                  >
-                    <div className="flex items-center justify-between mb-2">
-                      <div className="flex items-center gap-2">
-                        <Calendar className="w-4 h-4 text-amber-500" />
-                        <span className="font-bold text-sm" style={{ color: 'var(--app-text-primary)' }}>
-                          7 Days Top Feature
-                        </span>
-                      </div>
-                      {durationDays === 7 && (
-                        <span className="w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center text-xs">
-                          ✓
-                        </span>
-                      )}
-                    </div>
-                    <div className="mt-2">
-                      <div className="text-xl font-extrabold text-amber-600 dark:text-amber-400">
-                        Rs. 150 <span className="text-xs font-normal" style={{ color: 'var(--app-text-muted)' }}>PKR</span>
-                      </div>
-                      <p className="text-[11px] mt-1" style={{ color: 'var(--app-text-muted)' }}>
-                        Top-priority placement for mid-terms or exam weeks
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Option B: 30 Days */}
-                  <div
-                    onClick={() => setDurationDays(30)}
-                    className={`p-4 rounded-xl border-2 cursor-pointer transition-all flex flex-col justify-between relative overflow-hidden ${
-                      durationDays === 30
-                        ? 'border-amber-500 ring-2 ring-amber-500/20 shadow-md'
-                        : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 opacity-90'
-                    }`}
-                    style={{ backgroundColor: 'var(--app-card-bg)' }}
-                  >
-                    <div className="absolute top-0 right-0 bg-gradient-to-l from-amber-500 to-yellow-500 text-slate-950 font-bold text-[9px] uppercase tracking-wider px-2 py-0.5 rounded-bl-lg">
-                      Popular Value
-                    </div>
-                    <div className="flex items-center justify-between mb-2">
-                      <div className="flex items-center gap-2">
-                        <Calendar className="w-4 h-4 text-amber-500" />
-                        <span className="font-bold text-sm" style={{ color: 'var(--app-text-primary)' }}>
-                          30 Days (1 Month) Top Feature
-                        </span>
-                      </div>
-                      {durationDays === 30 && (
-                        <span className="w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center text-xs">
-                          ✓
-                        </span>
-                      )}
-                    </div>
-                    <div className="mt-2">
-                      <div className="text-xl font-extrabold text-amber-600 dark:text-amber-400">
-                        Rs. 300 <span className="text-xs font-normal" style={{ color: 'var(--app-text-muted)' }}>PKR</span>
-                      </div>
-                      <p className="text-[11px] mt-1" style={{ color: 'var(--app-text-muted)' }}>
-                        Continuous top-priority placement for full semester
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* 2. Payment Method & Account Details */}
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider mb-2" style={{ color: 'var(--app-text-muted)' }}>
-                  2. Transfer To Admin Account (Manual Verification)
-                </label>
-                
-                {/* Method selector tabs */}
-                <div className="flex gap-2 mb-3">
-                  {(['JazzCash', 'EasyPaisa', 'Bank Transfer'] as PaymentMethod[]).map((method) => (
-                    <button
-                      key={method}
-                      type="button"
-                      onClick={() => setPaymentMethod(method)}
-                      className={`flex-1 py-2 px-3 text-xs font-semibold rounded-lg border transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                        paymentMethod === method
-                          ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-500'
-                          : 'border-slate-200 dark:border-slate-700 opacity-80 hover:opacity-100'
-                      }`}
-                      style={
-                        paymentMethod !== method
-                          ? { backgroundColor: 'var(--app-chip-bg)', color: 'var(--app-text-primary)' }
-                          : undefined
-                      }
-                    >
-                      {method === 'JazzCash' || method === 'EasyPaisa' ? (
-                        <Smartphone className="w-3.5 h-3.5" />
-                      ) : (
-                        <Building2 className="w-3.5 h-3.5" />
-                      )}
-                      <span>{method}</span>
-                    </button>
-                  ))}
-                </div>
-
-                {/* Account Details Box */}
-                <div
-                  className="p-4 rounded-xl border space-y-2.5"
-                  style={{
-                    backgroundColor: 'var(--app-chip-bg)',
-                    borderColor: 'var(--app-card-border)',
-                  }}
-                >
-                  <div className="flex items-center justify-between text-xs">
-                    <span style={{ color: 'var(--app-text-muted)' }}>Account Title:</span>
-                    <span className="font-bold" style={{ color: 'var(--app-text-primary)' }}>
-                      {paymentAccounts[paymentMethod].title}
+                <div className="flex items-start justify-between">
+                  <div className="flex items-center gap-2">
+                    <Clock className="w-4 h-4 text-amber-500" />
+                    <span className="font-bold text-sm" style={{ color: 'var(--app-text-primary)' }}>
+                      7 Days Top Feature
                     </span>
                   </div>
-
-                  {'bank' in paymentAccounts[paymentMethod] && (
-                    <div className="flex items-center justify-between text-xs">
-                      <span style={{ color: 'var(--app-text-muted)' }}>Bank Name:</span>
-                      <span className="font-semibold" style={{ color: 'var(--app-text-primary)' }}>
-                        {(paymentAccounts[paymentMethod] as any).bank}
-                      </span>
-                    </div>
-                  )}
-
-                  <div className="flex items-center justify-between gap-2 pt-1 border-t" style={{ borderColor: 'var(--app-card-border)' }}>
-                    <div>
-                      <span className="text-[11px] block" style={{ color: 'var(--app-text-muted)' }}>
-                        {paymentMethod === 'Bank Transfer' ? 'IBAN / Raast' : `${paymentMethod} Mobile Number`}:
-                      </span>
-                      <span className="font-mono text-sm sm:text-base font-bold text-blue-600 dark:text-blue-400">
-                        {paymentAccounts[paymentMethod].number}
-                      </span>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleCopy(
-                          paymentAccounts[paymentMethod].copyValue,
-                          paymentMethod
-                        )
-                      }
-                      className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg border bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 transition-all cursor-pointer shadow-2xs shrink-0"
-                      style={{
-                        borderColor: 'var(--app-card-border)',
-                        color: 'var(--app-text-primary)',
-                      }}
-                    >
-                      {copiedKey === paymentMethod ? (
-                        <>
-                          <Check className="w-3.5 h-3.5 text-emerald-600" />
-                          <span className="text-emerald-600">Copied!</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3.5 h-3.5 text-slate-500" />
-                          <span>Copy</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-
-                  <div className="flex items-center justify-between text-[11px] pt-1 text-slate-500 dark:text-slate-400">
-                    <span>{paymentAccounts[paymentMethod].instruction}</span>
-                    <span className="text-emerald-600 dark:text-emerald-400 font-medium">
-                      Exact Amount: Rs. {pricePkr} PKR
-                    </span>
-                  </div>
+                  <input
+                    type="radio"
+                    name="featurePlan"
+                    checked={selectedDuration === 7}
+                    onChange={() => setSelectedDuration(7)}
+                    className="mt-0.5 accent-amber-500"
+                  />
                 </div>
+                <div className="mt-3 flex items-baseline gap-1">
+                  <span className="text-2xl font-black text-amber-600">Rs. 100</span>
+                  <span className="text-xs font-medium text-slate-500">PKR</span>
+                </div>
+                <ul className="mt-2.5 space-y-1 text-xs text-slate-600" style={{ color: 'var(--app-text-muted)' }}>
+                  <li className="flex items-center gap-1.5">
+                    <Sparkles className="w-3 h-3 text-amber-500 shrink-0" />
+                    <span>Top carousel placement</span>
+                  </li>
+                  <li className="flex items-center gap-1.5">
+                    <Sparkles className="w-3 h-3 text-amber-500 shrink-0" />
+                    <span>Highlighted card border</span>
+                  </li>
+                </ul>
               </div>
 
-              {/* 3. Proof Submission: TRX ID & Receipt Photo */}
-              <div className="space-y-4">
-                <label className="block text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--app-text-muted)' }}>
-                  3. Enter Proof of Payment
-                </label>
-
-                {/* Transaction ID */}
-                <div>
-                  <label className="block text-xs font-medium mb-1" style={{ color: 'var(--app-text-secondary)' }}>
-                    Transaction ID / TRX ID <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    id="input-trx-id"
-                    type="text"
-                    required
-                    value={trxId}
-                    onChange={(e) => setTrxId(e.target.value)}
-                    placeholder="e.g. 09384721983 or TID-492193"
-                    className="w-full px-3.5 py-2.5 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/20 transition-colors font-mono"
-                    style={{
-                      backgroundColor: 'var(--app-input-bg)',
-                      borderColor: 'var(--app-input-border)',
-                      color: 'var(--app-text-primary)',
-                    }}
-                  />
-                  <p className="text-[11px] mt-1" style={{ color: 'var(--app-text-muted)' }}>
-                    Found in your SMS receipt or mobile app confirmation screen
-                  </p>
-                </div>
-
-                {/* Receipt Screenshot Upload */}
-                <div>
-                  <label className="block text-xs font-medium mb-1" style={{ color: 'var(--app-text-secondary)' }}>
-                    Upload Payment Screenshot / Receipt <span className="text-red-500">*</span>
-                  </label>
-
-                  <input
-                    type="file"
-                    ref={fileInputRef}
-                    accept="image/*"
-                    onChange={handleFileChange}
-                    className="hidden"
-                  />
-
-                  {receiptPreview ? (
-                    <div
-                      className="relative rounded-xl border p-2 flex items-center gap-3"
-                      style={{
-                        backgroundColor: 'var(--app-chip-bg)',
-                        borderColor: 'var(--app-card-border)',
-                      }}
-                    >
-                      <img
-                        src={receiptPreview}
-                        alt="Payment Receipt Preview"
-                        className="w-16 h-16 rounded-lg object-cover border"
-                        style={{ borderColor: 'var(--app-card-border)' }}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-600">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Receipt Selected</span>
-                        </div>
-                        <p className="text-xs truncate" style={{ color: 'var(--app-text-muted)' }}>
-                          {receiptFile ? receiptFile.name : 'Screenshot ready'}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => fileInputRef.current?.click()}
-                          className="text-xs text-blue-600 hover:underline mt-0.5"
-                        >
-                          Change Screenshot
-                        </button>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setReceiptFile(null);
-                          setReceiptPreview(null);
-                        }}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-slate-200/50 transition-colors"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-                  ) : (
-                    <div
-                      onClick={() => fileInputRef.current?.click()}
-                      className="border-2 border-dashed rounded-xl p-5 text-center cursor-pointer hover:border-amber-500/60 hover:bg-amber-500/5 transition-all"
-                      style={{ borderColor: 'var(--app-card-border)' }}
-                    >
-                      <Upload className="w-7 h-7 text-amber-500 mx-auto mb-2" />
-                      <p className="text-xs font-semibold" style={{ color: 'var(--app-text-primary)' }}>
-                        Click to browse or drop payment screenshot
-                      </p>
-                      <p className="text-[11px] mt-0.5" style={{ color: 'var(--app-text-muted)' }}>
-                        PNG, JPG, or WEBP up to 15MB
-                      </p>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Error Display */}
-              {errorMessage && (
-                <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/50 flex items-start gap-2 text-xs text-red-600 dark:text-red-400">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span className="leading-relaxed">{errorMessage}</span>
-                </div>
-              )}
-
-              {/* Modal Actions */}
+              {/* Option B: 30 Days (1 Month) Top Feature */}
               <div
-                className="pt-4 border-t flex items-center justify-end gap-3"
-                style={{ borderColor: 'var(--app-card-border)' }}
+                id="plan-option-30-days"
+                onClick={() => setSelectedDuration(30)}
+                className={`relative p-4 rounded-xl border-2 cursor-pointer transition-all ${
+                  selectedDuration === 30
+                    ? 'border-amber-500 bg-amber-500/5 shadow-sm'
+                    : 'border-slate-200 hover:border-slate-300'
+                }`}
+                style={{
+                  backgroundColor: selectedDuration === 30 ? 'rgba(245, 158, 11, 0.05)' : 'var(--app-card-bg)',
+                  borderColor: selectedDuration === 30 ? '#f59e0b' : 'var(--app-card-border)',
+                }}
               >
-                <button
-                  type="button"
-                  id="btn-cancel-promote"
-                  onClick={onClose}
-                  disabled={isSubmitting}
-                  className="px-4 py-2.5 rounded-xl border text-xs sm:text-sm font-semibold transition-all cursor-pointer shadow-2xs hover:shadow-xs"
-                  style={{
-                    backgroundColor: 'var(--app-bg)',
-                    borderColor: 'var(--app-card-border)',
-                    color: 'var(--app-text-primary)',
-                  }}
-                >
-                  Cancel
-                </button>
-
-                <button
-                  type="submit"
-                  id="btn-submit-promote"
-                  disabled={isSubmitting}
-                  className="px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 shadow-md hover:shadow-lg transition-all cursor-pointer flex items-center gap-2 disabled:opacity-50"
-                >
-                  {isSubmitting ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin text-slate-950" />
-                      <span>{uploadProgress || 'Submitting...'}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="w-4 h-4 text-slate-950" />
-                      <span>Submit Payment Proof (Rs. {pricePkr})</span>
-                    </>
-                  )}
-                </button>
+                <div className="absolute -top-2.5 right-3 bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full shadow-xs flex items-center gap-1">
+                  <Flame className="w-3 h-3 fill-white" />
+                  Best Value
+                </div>
+                <div className="flex items-start justify-between">
+                  <div className="flex items-center gap-2">
+                    <Clock className="w-4 h-4 text-amber-500" />
+                    <span className="font-bold text-sm" style={{ color: 'var(--app-text-primary)' }}>
+                      30 Days (1 Month)
+                    </span>
+                  </div>
+                  <input
+                    type="radio"
+                    name="featurePlan"
+                    checked={selectedDuration === 30}
+                    onChange={() => setSelectedDuration(30)}
+                    className="mt-0.5 accent-amber-500"
+                  />
+                </div>
+                <div className="mt-3 flex items-baseline gap-1">
+                  <span className="text-2xl font-black text-amber-600">Rs. 200</span>
+                  <span className="text-xs font-medium text-slate-500">PKR</span>
+                </div>
+                <ul className="mt-2.5 space-y-1 text-xs text-slate-600" style={{ color: 'var(--app-text-muted)' }}>
+                  <li className="flex items-center gap-1.5">
+                    <Sparkles className="w-3 h-3 text-amber-500 shrink-0" />
+                    <span>30 days maximum reach</span>
+                  </li>
+                  <li className="flex items-center gap-1.5">
+                    <Sparkles className="w-3 h-3 text-amber-500 shrink-0" />
+                    <span>Priority student views</span>
+                  </li>
+                </ul>
               </div>
-            </form>
-          )}
+            </div>
+          </div>
+
+          {/* Email Request Preview / Instructions */}
+          <div
+            className="p-4 rounded-xl border space-y-2 text-xs"
+            style={{
+              backgroundColor: 'var(--app-chip-bg, #f8fafc)',
+              borderColor: 'var(--app-card-border, #e2e8f0)',
+            }}
+          >
+            <div className="flex items-center justify-between font-semibold" style={{ color: 'var(--app-text-secondary)' }}>
+              <span className="flex items-center gap-1.5">
+                <Mail className="w-3.5 h-3.5 text-blue-600" />
+                Direct Email Request to Admin
+              </span>
+              <span className="text-[11px] text-emerald-600 font-medium flex items-center gap-1">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                Verified Admin Email
+              </span>
+            </div>
+            <p style={{ color: 'var(--app-text-muted)' }}>
+              Clicking below will open your email client with your request pre-filled. Admin will reply directly with payment details (JazzCash, EasyPaisa, or Raast) and activate your featured status.
+            </p>
+            <div className="pt-2 border-t font-mono text-[11px] space-y-1 break-all select-all" style={{ borderColor: 'var(--app-card-border)', color: 'var(--app-text-primary)' }}>
+              <div>
+                <span className="text-slate-400">To: </span>
+                <span className="font-semibold text-blue-600">{adminEmail}</span>
+              </div>
+              <div>
+                <span className="text-slate-400">Subject: </span>
+                <span>{emailSubject}</span>
+              </div>
+              <div className="pt-1 text-slate-600" style={{ color: 'var(--app-text-secondary)' }}>
+                "{emailBody}"
+              </div>
+            </div>
+          </div>
+
+          {/* Primary Action Button */}
+          <div className="space-y-2 pt-1">
+            <a
+              id="btn-send-email-feature"
+              href={mailtoLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full py-3.5 px-4 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer no-underline text-center"
+            >
+              <Mail className="w-4 h-4" />
+              <span>Send Email to Feature Project (Rs. {pricePkr} PKR)</span>
+              <ExternalLink className="w-3.5 h-3.5 opacity-80" />
+            </a>
+
+            {/* Quick Copy Helpers */}
+            <div className="flex items-center justify-between gap-2.5 pt-1">
+              <button
+                type="button"
+                id="btn-copy-admin-email"
+                onClick={handleCopyEmail}
+                className="copy-helper-btn flex-1 py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer select-none"
+              >
+                {copiedEmail ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                    <span className="text-emerald-500 font-bold">Email Copied!</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5 opacity-75 shrink-0" />
+                    <span>Copy Admin Email</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                id="btn-copy-message-template"
+                onClick={handleCopyTemplate}
+                className="copy-helper-btn flex-1 py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer select-none"
+              >
+                {copiedTemplate ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                    <span className="text-emerald-500 font-bold">Template Copied!</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5 opacity-75 shrink-0" />
+                    <span>Copy Message</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Modal Footer */}
+        <div
+          className="p-4 border-t flex items-center justify-end"
+          style={{ borderColor: 'var(--app-card-border, #e2e8f0)', backgroundColor: 'var(--app-chip-bg, #f8fafc)' }}
+        >
+          <button
+            type="button"
+            onClick={onClose}
+            className="copy-helper-btn px-4 py-2 text-xs font-semibold rounded-lg cursor-pointer transition-colors"
+          >
+            Close
+          </button>
         </div>
       </div>
     </div>

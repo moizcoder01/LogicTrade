@@ -8,13 +8,13 @@ export interface AppUser {
 export interface ProjectItem {
   id: string;
   sellerId: string;
-  sellerName: string;
+  sellerName: string; // Publisher / Seller Name
   sellerPhotoURL?: string;
   sellerContact: string; // WhatsApp number or legacy contact
   whatsappNumber?: string; // Mandatory WhatsApp number
   sellerWhatsapp?: string; // Form WhatsApp number
   sellerEmail?: string; // Optional email address
-  university?: string; // University name (e.g., UET Lahore, FAST NUCES, NUST, etc.)
+  university?: string; // Optional legacy field (replaced by sellerName)
   title: string;
   description: string;
   price: number;

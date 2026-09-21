@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { ProjectItem, isProjectFeatured } from '../types';
-import { Sparkles, ChevronLeft, ChevronRight, Cpu, GraduationCap, ArrowUpRight } from 'lucide-react';
+import { Sparkles, ChevronLeft, ChevronRight, Cpu, User, ArrowUpRight } from 'lucide-react';
 
 interface FeaturedCarouselProps {
   projects: ProjectItem[];
@@ -196,8 +196,8 @@ export const FeaturedCarousel: React.FC<FeaturedCarouselProps> = ({
 
                     <div className="text-right">
                       <div className="flex items-center gap-1 text-[11px] font-medium" style={{ color: 'var(--app-text-secondary)' }}>
-                        <GraduationCap className="w-3 h-3 text-blue-600" />
-                        <span className="truncate max-w-[90px]">{project.university || 'UET'}</span>
+                        <User className="w-3 h-3 text-blue-600" />
+                        <span className="truncate max-w-[90px]">{project.sellerName || 'Publisher'}</span>
                       </div>
                     </div>
                   </div>

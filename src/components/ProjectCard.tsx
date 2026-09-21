@@ -1,6 +1,6 @@
 import React from 'react';
 import { ProjectItem, isProjectFeatured } from '../types';
-import { Cpu, GraduationCap, Sparkles } from 'lucide-react';
+import { Cpu, User, Sparkles } from 'lucide-react';
 
 interface ProjectCardProps {
   project: ProjectItem;
@@ -156,7 +156,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onSelect }) =
           </div>
         </div>
 
-        {/* Seller Public Identity (University only) */}
+        {/* Seller / Publisher Public Identity */}
         <div
           className="pt-2.5 mt-2.5 border-t w-full flex items-center justify-between gap-2 text-xs"
           style={{ borderColor: 'var(--app-card-border)' }}
@@ -165,11 +165,11 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onSelect }) =
             className="flex items-center gap-1.5 min-w-0 font-medium"
             style={{ color: 'var(--app-text-secondary)' }}
           >
-            <GraduationCap className="w-3.5 h-3.5 shrink-0 text-blue-600" />
-            <span className="truncate">Student at {project.university || 'UET Lahore'}</span>
+            <User className="w-3.5 h-3.5 shrink-0 text-blue-600" />
+            <span className="truncate">{project.sellerName || 'Publisher'}</span>
           </div>
-          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0 bg-blue-50 text-blue-700">
-            Campus Seller
+          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0 bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+            Publisher
           </span>
         </div>
       </div>

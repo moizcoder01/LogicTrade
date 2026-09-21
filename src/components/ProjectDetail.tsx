@@ -55,6 +55,13 @@ export const ProjectDetail: React.FC<ProjectDetailProps> = ({
   const [isDeleting, setIsDeleting] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
+  const [copiedProjectId, setCopiedProjectId] = useState(false);
+
+  const handleCopyProjectId = () => {
+    navigator.clipboard.writeText(project.id);
+    setCopiedProjectId(true);
+    setTimeout(() => setCopiedProjectId(false), 2000);
+  };
 
   const isAdmin = checkIsAdmin(currentUser);
   const isOwner = (currentUser && currentUser.uid === project.sellerId) || isAdmin;
@@ -364,6 +371,41 @@ export const ProjectDetail: React.FC<ProjectDetailProps> = ({
               </div>
             </div>
 
+            {/* Unique Project ID */}
+            <div className="flex items-center gap-2 mb-2">
+              <span
+                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded font-mono text-[11px] font-medium border select-all"
+                style={{
+                  backgroundColor: 'var(--app-chip-bg)',
+                  borderColor: 'var(--app-card-border)',
+                }}
+                title={`Unique Project ID: ${project.id}`}
+              >
+                <span className="text-[10px] font-bold uppercase tracking-wider text-amber-500">Project ID:</span>
+                <span className="font-semibold text-slate-800 dark:text-slate-100">{project.id}</span>
+              </span>
+
+              <button
+                type="button"
+                id="btn-detail-copy-id"
+                onClick={handleCopyProjectId}
+                title="Copy unique Project ID"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-slate-500/15 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors text-[11px] cursor-pointer"
+              >
+                {copiedProjectId ? (
+                  <span className="inline-flex items-center gap-1 text-emerald-500 font-bold">
+                    <Check className="w-3.5 h-3.5 text-emerald-500" />
+                    Copied
+                  </span>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span className="text-[11px] opacity-75">Copy</span>
+                  </>
+                )}
+              </button>
+            </div>
+
             {/* Title with responsive scaling and break-words */}
             <h1
               className="text-xl sm:text-2xl md:text-3xl font-bold leading-tight mb-3 break-words"
@@ -450,7 +492,7 @@ export const ProjectDetail: React.FC<ProjectDetailProps> = ({
 
                 <div className="flex items-center justify-center sm:justify-start gap-1.5 text-[11px] text-slate-400">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <span>Verified university student accounts only</span>
+                  <span>Verified seller contact details</span>
                 </div>
               </div>
             ) : (
@@ -471,19 +513,19 @@ export const ProjectDetail: React.FC<ProjectDetailProps> = ({
                       color: 'var(--app-accent)',
                     }}
                   >
-                    <GraduationCap className="w-6 h-6 text-blue-600" />
+                    <User className="w-6 h-6 text-blue-600" />
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <h4 className="font-semibold text-sm truncate" style={{ color: 'var(--app-text-primary)' }}>
-                        Student at {project.university || 'UET Lahore'}
+                        {project.sellerName || 'Publisher'}
                       </h4>
-                      <span className="inline-flex items-center text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-medium">
-                        Seller
+                      <span className="inline-flex items-center text-[10px] bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 px-1.5 py-0.5 rounded font-medium">
+                        Publisher
                       </span>
                     </div>
                     <p className="text-xs" style={{ color: 'var(--app-text-muted)' }}>
-                      Campus Student • {project.university || 'UET Lahore'}
+                      Project Publisher • Direct Contact
                     </p>
                   </div>
                 </div>

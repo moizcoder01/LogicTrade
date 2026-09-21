@@ -26,6 +26,7 @@ import {
   handleFirestoreError,
 } from './firebase';
 import { AppUser, ProjectItem, isProjectFeatured } from './types';
+import { clearAdminSession } from './utils/adminAuth';
 import { SAMPLE_PROJECTS } from './sampleData';
 import { Navbar } from './components/Navbar';
 import { ProjectCard } from './components/ProjectCard';
@@ -72,6 +73,11 @@ export default function App() {
       setToastMessage(null);
     }, 4000);
   };
+
+  // Clear any active admin session on startup to ensure password entry is always required
+  useEffect(() => {
+    clearAdminSession();
+  }, []);
 
   // 1. Google Auth state observer
   useEffect(() => {
@@ -232,10 +238,9 @@ export default function App() {
         const samplePayload = sanitizeFirestorePayload({
           ...sample,
           sellerId: auth.currentUser?.uid || user?.uid || '',
-          sellerName: auth.currentUser?.displayName || user?.name || 'Anonymous Student',
+          sellerName: sample.sellerName || auth.currentUser?.displayName || user?.name || 'Publisher',
           sellerPhotoURL: auth.currentUser?.photoURL || user?.photoURL || '',
           sellerEmail: sample.sellerEmail || '',
-          university: sample.university || 'UET Lahore',
           sellerWhatsapp: sample.whatsappNumber || sample.sellerContact || '',
           whatsappNumber: sample.whatsappNumber || sample.sellerContact || '',
           sellerContact: sample.sellerContact || sample.whatsappNumber || '',
@@ -270,11 +275,11 @@ export default function App() {
 
         const updatePayload = sanitizeFirestorePayload({
           ...projectData,
+          sellerName: (projectData.sellerName && projectData.sellerName.trim()) ? projectData.sellerName.trim() : 'Publisher',
           sellerEmail: (projectData.sellerEmail && projectData.sellerEmail.trim()) ? projectData.sellerEmail.trim() : '',
           sellerWhatsapp: projectData.sellerWhatsapp || projectData.whatsappNumber || projectData.sellerContact || '',
           whatsappNumber: projectData.whatsappNumber || projectData.sellerWhatsapp || projectData.sellerContact || '',
           sellerContact: projectData.sellerContact || projectData.sellerWhatsapp || projectData.whatsappNumber || '',
-          university: projectData.university?.trim() || 'UET Lahore',
           images: imageURLsArray,
           imageURLs: imageURLsArray,
           updatedAt: serverTimestamp(),
@@ -287,10 +292,9 @@ export default function App() {
       } else {
         // Create new
         const activeSellerId = auth.currentUser?.uid || user?.uid || projectData.sellerId || '';
-        const activeSellerName = auth.currentUser?.displayName || user?.name || projectData.sellerName || 'Anonymous Student';
+        const activeSellerName = projectData.sellerName?.trim() || auth.currentUser?.displayName || user?.name || 'Publisher';
         const activeSellerEmail = (projectData.sellerEmail && projectData.sellerEmail.trim()) ? projectData.sellerEmail.trim() : '';
         const activeSellerWhatsapp = projectData.sellerWhatsapp || projectData.whatsappNumber || projectData.sellerContact || '';
-        const activeUniversity = projectData.university?.trim() || 'UET Lahore';
         const imageURLsArray = Array.isArray(projectData.imageURLs) && projectData.imageURLs.length > 0
           ? projectData.imageURLs
           : (Array.isArray(projectData.images) && projectData.images.length > 0 ? projectData.images : []);
@@ -304,7 +308,6 @@ export default function App() {
           sellerWhatsapp: activeSellerWhatsapp,
           whatsappNumber: activeSellerWhatsapp,
           sellerContact: activeSellerWhatsapp,
-          university: activeUniversity,
           title: projectData.title || '',
           description: projectData.description || '',
           price: Number(projectData.price) || 0,
@@ -397,12 +400,18 @@ export default function App() {
       setIsPostModalOpen(true);
       return;
     }
+    if (activeView === 'admin' && view !== 'admin') {
+      clearAdminSession();
+    }
     setActiveView(view);
     setSelectedProject(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleOpenDetail = (project: ProjectItem) => {
+    if (activeView === 'admin') {
+      clearAdminSession();
+    }
     setSelectedProject(project);
     setActiveView('detail');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -505,7 +514,10 @@ export default function App() {
             onDeleteProject={handleDeleteProject}
             onToggleStatus={handleToggleSoldStatus}
             onSeedSampleData={handleSeedSampleProjects}
-            onBackToHome={() => setActiveView('home')}
+            onBackToHome={() => {
+              clearAdminSession();
+              setActiveView('home');
+            }}
           />
         ) : activeView === 'detail' && selectedProject ? (
           <ProjectDetail
@@ -763,7 +775,7 @@ export default function App() {
         user={user}
         onClose={() => setPromotingProject(null)}
         onSuccess={() => {
-          showToast('Payment verification submitted! Admin will review and activate your Featured badge.');
+          showToast('Feature request sent to Admin!');
           setPromotingProject(null);
         }}
       />
